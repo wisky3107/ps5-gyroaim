@@ -276,6 +276,15 @@ typedef struct {
     volatile uint32_t mode_gesture;      /* 1 to watch for two-finger touches */
     volatile uint32_t mode_buzz;         /* pulse the motors on a change */
 
+    /* Gyro while the condition is not met, at a fraction of the strength, so
+     * the view can be looked around with the hands and the aim is already
+     * close when the trigger goes down. Fortnite's "Always" mode with a
+     * lower sensitivity outside aiming. 0 is off, the way it always was.
+     * Only rotations read as a speed take part; a held angle means nothing
+     * until the condition sets rest. */
+    volatile float    look_scale;
+    volatile uint32_t look_pitch;        /* 0 to leave tilting out of it */
+
     /* Steadier while firing. A shot shakes the pad, through the trigger's
      * own resistance and the haptics, and the gyro reads that shake as aim.
      * While the fire trigger is down, and for a moment after, tightening and
@@ -379,6 +388,7 @@ typedef struct {
     /* ---- firing: stub owns ---- */
     volatile uint64_t fire_until;        /* steadier until this timestamp */
     volatile uint32_t fire_active;       /* for the page */
+    volatile uint32_t looking;           /* gyro on at look_scale, for the page */
 
     /* ---- measuring: stub writes, service reads ---- */
     volatile uint32_t measure_seen;      /* the sequence these results are for */
@@ -505,6 +515,7 @@ GA_STUB_OWNED(buzz_left);
 GA_STUB_OWNED(buzz_next);
 GA_STUB_OWNED(fire_until);
 GA_STUB_OWNED(fire_active);
+GA_STUB_OWNED(looking);
 GA_STUB_OWNED(measure_seen);
 GA_STUB_OWNED(measure_state);
 GA_STUB_OWNED(measure_marks);

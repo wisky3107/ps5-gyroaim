@@ -312,6 +312,10 @@ int main(void)
               foot.route[GA_SRC_YAW][GA_OUT_RIGHT_X] == -1 &&
               foot.route[GA_SRC_PITCH][GA_OUT_RIGHT_Y] == 1, 1, 1);
         check("with three modes", foot.modes == 3, foot.modes, 3);
+        check("looking around at half strength outside aiming",
+              fabsf(foot.look_scale - 0.5f) < 0.01f, foot.look_scale, 0.5);
+        check("and steadier while R2 fires", foot.fire_filter == GA_FIRE_R2,
+              foot.fire_filter, GA_FIRE_R2);
         check("in a vehicle it is always on, so L2 only brakes",
               drive.activation == GA_ACT_ALWAYS, drive.activation,
               GA_ACT_ALWAYS);

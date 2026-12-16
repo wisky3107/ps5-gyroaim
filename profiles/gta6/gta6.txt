@@ -17,6 +17,14 @@ activation=2
 trigger_right=0
 trigger_threshold=40
 
+# Outside aiming the gyro still turns the view, at half strength, so you can
+# look around with your hands and the crosshair is already close when L2 goes
+# down; aiming then picks up from there with nothing reset. Set look_scale=0
+# for gyro only while aiming. If up and down fights GTA levelling the camera
+# as you run, set look_pitch=0.
+look_scale=0.5000
+look_pitch=1
+
 space=1
 route_yaw_rx=-1
 route_yaw_ry=0

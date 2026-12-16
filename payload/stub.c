@@ -378,7 +378,7 @@ static INLINE void set_rumble(ga_args_t *a, int32_t handle, uint32_t level,
  * Returns how hard this stick ended up being pushed, 0 to 1.
  */
 static INLINE float drive_stick(ga_args_t *a, uint8_t *data, unsigned stick,
-                                float vx, float vy, float dt)
+                                float vx, float vy, float dt, int merge)
 {
     int xoff = stick ? GA_OFF_LX : GA_OFF_RX;
     int yoff = stick ? GA_OFF_LY : GA_OFF_RY;
@@ -410,7 +410,7 @@ static INLINE float drive_stick(ga_args_t *a, uint8_t *data, unsigned stick,
      *
      * Mind the two frames: a stick's vertical axis grows downward, while the
      * camera's grows upward, so the stick's vertical part is subtracted. */
-    if (a->merge_stick) {
+    if (merge) {
         if (sm > dz && sm > a->k.eps) {
             float v = lut(a, a->lut_to_vel, sm) * a->max_turn;
             vx = vx + sx / sm * v;
@@ -681,6 +681,13 @@ static INLINE void transform(ga_args_t *a, uint8_t *data, int32_t handle)
     int live = a->enabled && age <= GA_STALE_READS;
     int active = live && is_active(a, data);
 
+    /* Looking: the condition is not met, but the gyro still turns the view
+     * at look_scale. Only for a condition that can be let go of; Always has
+     * no outside, and Never means parked. */
+    int look = live && !active && a->look_scale > a->k.eps &&
+               (a->activation == GA_ACT_TRIGGER ||
+                a->activation == GA_ACT_BUTTON);
+
     /* Watched whether or not the condition is met: switching to a mode whose
      * condition is Always has to be possible from one whose trigger is up. */
     if (live && a->mode_gesture)
@@ -709,6 +716,7 @@ static INLINE void transform(ga_args_t *a, uint8_t *data, int32_t handle)
     if (live && a->measure_kind != GA_MEASURE_NONE) {
         measure(a, data, ts);
         a->active = 0;
+        a->looking = 0u;
         a->was_active = 0u;
         a->last_ts = ts;
         __atomic_add_fetch(&a->sample_seq, 1u, __ATOMIC_RELAXED);
@@ -752,7 +760,12 @@ static INLINE void transform(ga_args_t *a, uint8_t *data, int32_t handle)
     for (int i = 0; i < GA_SRC_COUNT; i++)
         a->rate[i] = rate[i];
 
-    if (!active) {
+    /* Rest, calibration and rumble above and below follow the condition
+     * itself; looking only shares the path that turns rates into sticks, so
+     * moving from looking to aiming carries on smoothly with nothing reset. */
+    a->looking = look ? 1u : 0u;
+
+    if (!active && !look) {
         a->active = 0;
         a->saturated = 0;
         a->out_frac = a->k.zero;
@@ -894,7 +907,16 @@ static INLINE void transform(ga_args_t *a, uint8_t *data, int32_t handle)
              * HOLD the speed is whatever asks for the deflection the angle
              * calls for; acceleration has no meaning there and is left out. */
             float scaled;
-            if (a->read_mode[i] == GA_READ_HOLD) {
+            if (look) {
+                /* Looking: only rotations read as a speed, scaled down, and
+                 * tilting only if asked for. A held angle has no rest to be
+                 * measured from until the condition engages. */
+                int skip = a->read_mode[i] == GA_READ_HOLD ||
+                           (i == GA_SRC_PITCH && !a->look_pitch);
+                scaled = skip ? a->k.zero
+                              : rate[i] * a->strength[i] * accel *
+                                a->look_scale;
+            } else if (a->read_mode[i] == GA_READ_HOLD) {
                 float limit = a->full_angle[i] > a->k.eps ? a->full_angle[i]
                                                           : a->k.one;
                 float f = fclamp(a, a->angle[i] / limit,
@@ -934,22 +956,28 @@ static INLINE void transform(ga_args_t *a, uint8_t *data, int32_t handle)
             continue;
         }
 
-        float frac = drive_stick(a, data, s, vx, vy, dt);
+        /* Looking always merges with the stick: outside aiming the stick is
+         * how the view is meant to be moved, so it can never be replaced. */
+        float frac = drive_stick(a, data, s, vx, vy, dt,
+                                 a->merge_stick || look);
         if (frac > busiest)
             busiest = frac;
     }
 
     a->saturated = busiest >= a->k.one ? 1 : 0;
     a->out_frac = fclamp(a, busiest, a->k.zero, a->k.one);
-    a->active = 1;
+    a->active = active ? 1 : 0;
 
     /* Rumble that rises with how hard the controls are being pushed. Rate
      * limited, and only sent when the level changes, because this calls back
-     * into Sony's library from the game's own thread. */
+     * into Sony's library from the game's own thread. Aiming only: looking
+     * around is not something to feel. */
     if (buzzing) {
         /* the mode pulse has the motors */
     } else if (a->rumble && fresh) {
-        uint32_t level = (uint32_t)(a->out_frac * a->rumble_scale * a->k.full);
+        uint32_t level = active ? (uint32_t)(a->out_frac * a->rumble_scale *
+                                             a->k.full)
+                                : 0u;
         if (level > 255u)
             level = 255u;
         uint32_t gap = a->rumble_period_ms * 1000u;

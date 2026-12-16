@@ -853,6 +853,90 @@ int main(void)
     run(&a, &x, &y);
     check("let go, the gyro has it again", x > 140, x, 200);
 
+    printf("outside aiming the gyro can still look around, more gently\n");
+    {
+        uint8_t ox, oy;
+        int off_x, look_x, aim_x;
+
+        ga_config_defaults(&c);           /* L2 held is the condition */
+        c.tighten = 0.0f;
+        c.smooth_rate = 0.0f;
+        c.carry_cap = 0.0f;
+        c.space = GA_SPACE_LOCAL;
+        c.calibrate = 0;
+        c.max_turn = 60.0f;
+        c.game_deadzone = 0.0f;
+        c.game_outer = 0.0f;
+        c.game_power = 1.0f;
+        ga_config_clamp(&c);
+
+        sample_reset();
+        set_float(GA_OFF_ANGVEL + 4, -10.0f / 57.29578f);   /* turning right */
+        prepare(&a, &c);
+        run(&a, &ox, &oy);
+        off_x = ox;
+        check("with looking off, L2 up leaves the stick alone", off_x == 128,
+              off_x, 128);
+
+        c.look_scale = 0.5f;
+        ga_config_clamp(&c);
+        prepare(&a, &c);
+        run(&a, &ox, &oy);
+        look_x = ox;
+        check("with it at half, L2 up still turns the view", look_x > 132,
+              look_x, 140);
+        check("and the page is told it is looking, not aiming",
+              a.looking == 1 && a.active == 0, a.looking, 1);
+
+        g_sample[GA_OFF_L2] = 255;
+        prepare(&a, &c);
+        run(&a, &ox, &oy);
+        aim_x = ox;
+        check("L2 down turns it at full strength", aim_x > look_x, aim_x, 153);
+        check("half strength is half the push",
+              abs((look_x - 128) * 2 - (aim_x - 128)) <= 2, look_x - 128,
+              (aim_x - 128) / 2.0);
+        g_sample[GA_OFF_L2] = 0;
+
+        /* Tilting left out of looking. */
+        sample_reset();
+        set_float(GA_OFF_ANGVEL, 1.0f);   /* nose up, fast */
+        c.look_pitch = 0;
+        ga_config_clamp(&c);
+        prepare(&a, &c);
+        run(&a, &ox, &oy);
+        check("tilting can be left out of looking", oy == 128, oy, 128);
+
+        /* Outside aiming the stick is how the view is moved, so it is never
+         * replaced, even with merging switched off for aiming. */
+        sample_reset();
+        g_sample[GA_OFF_RX] = 60;
+        c.merge_stick = 0;
+        ga_config_clamp(&c);
+        prepare(&a, &c);
+        run(&a, &ox, &oy);
+        check("looking never takes the stick away", abs((int)ox - 60) <= 2,
+              ox, 60);
+
+        /* A held rotation has no rest until the condition engages. */
+        sample_reset();
+        set_pose(2, 0.0f);
+        ga_config_defaults(&c);
+        c.calibrate = 0;
+        c.look_scale = 1.0f;
+        memset(c.route, 0, sizeof(c.route));
+        c.route[GA_SRC_ROLL][GA_OUT_LEFT_X] = 1;
+        c.read_mode[GA_SRC_ROLL] = GA_READ_HOLD;
+        ga_config_clamp(&c);
+        prepare(&a, &c);
+        uint8_t out[GA_PAD_SIZE];
+        g_when = 1000000;
+        sweep(&a, 2, 0.0f, 30.0f, 300, out);
+        rest_at(&a, 2, 30.0f, 200, out);
+        check("a held rotation stays out of looking",
+              abs((int)out[GA_OFF_LX] - 128) <= 1, out[GA_OFF_LX], 128);
+    }
+
     printf("firing holds the aim steadier, then lets go\n");
     {
         uint8_t buf[GA_PAD_SIZE];

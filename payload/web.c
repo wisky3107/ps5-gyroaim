@@ -119,7 +119,7 @@ static int state_json(ga_web_state_t *st, char *out, size_t n)
                   "\"l2\":%u,\"r2\":%u,\"buttons\":%u,"
                   "\"held\":[%.1f,%.1f,%.1f],"
                   "\"hold_abs\":[%u,%u,%u],"
-                  "\"fire\":%u,\"cal_count\":%u,\"cal_active\":%u,\"rumble_level\":%u,"
+                  "\"fire\":%u,\"looking\":%u,\"cal_count\":%u,\"cal_active\":%u,\"rumble_level\":%u,"
                   "\"calls\":%llu,\"applied\":%llu}}",
                   l->active, l->saturated,
                   (double)l->rate[GA_SRC_YAW], (double)l->rate[GA_SRC_PITCH],
@@ -134,7 +134,7 @@ static int state_json(ga_web_state_t *st, char *out, size_t n)
                   (double)l->held[GA_SRC_ROLL],
                   l->hold_abs[GA_SRC_YAW], l->hold_abs[GA_SRC_PITCH],
                   l->hold_abs[GA_SRC_ROLL],
-                  l->fire_active, l->cal_count, l->cal_was_active, l->rumble_last_level,
+                  l->fire_active, l->looking, l->cal_count, l->cal_was_active, l->rumble_last_level,
                   (unsigned long long)l->calls,
                   (unsigned long long)l->applied);
     return w;

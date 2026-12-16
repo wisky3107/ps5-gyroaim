@@ -62,6 +62,11 @@ ShadowMount+ 1.7beta4.
   bundled profile in `profiles/gta6/`.
 - **The stick can pause the gyro** on that stick while a thumb is on it, as
   Fortnite and Overwatch offer. Off by default; the two merge otherwise.
+- **Looking around outside aiming**, at a fraction of the strength, as
+  Fortnite's "Always" mode does: the view follows the hands gently, and
+  aiming picks up from there with nothing reset. The stick is never taken
+  away, held rotations stay out of it, and tilting can be left out. Off by
+  default.
 - **Steadier while firing.** A shot shakes the pad through the trigger and
   the haptics, and the gyro reads that as aim. While the fire trigger is held
   and a moment after, tightening and smoothing are raised; pulling against
@@ -71,7 +76,7 @@ ShadowMount+ 1.7beta4.
   deadzone, a spin with landmark marks for the full-stick turn rate (reaction
   time cancels between marks), and a part-way spin for the response curve.
   Results are offered with a button each, never applied on their own.
-- 59 settings, all live from the portal.
+- 61 settings, all live from the portal.
 - Only one service can run at a time, and the panel replaces an older one
   rather than leaving two installed.
 - Installs and removes cleanly; the game keeps running either way.

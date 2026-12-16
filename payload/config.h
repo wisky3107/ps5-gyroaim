@@ -94,6 +94,10 @@ typedef struct {
     int   mode_gesture;
     int   mode_buzz;
 
+    /* Gyro outside the condition, at this fraction of the strength. 0 off. */
+    float look_scale;
+    int   look_pitch;          /* tilting takes part in it too */
+
     /* Steadier while firing: which trigger fires (GA_FIRE_*), how far it must
      * be pulled, how long the effect outlasts it, and the tightening and
      * smoothing thresholds in force meanwhile. */

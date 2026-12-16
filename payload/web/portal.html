@@ -227,7 +227,9 @@ var SPEC=[
 ['activation','Condition','sel',[[0,'Always'],[2,'Trigger held'],[1,'Button held'],[3,'Never']]],
 ['activation_mask','Buttons','btns','Any one of these turns it on while it is held, and each keeps its normal job in the game. A green outline means the controller is reporting that button as held right now.'],
 ['trigger_right','Trigger','sel',[[0,'L2'],[1,'R2']]],
-['trigger_threshold','Trigger threshold','num',1,255,1,'Out of 255. The button keeps its normal job in the game.']]],
+['trigger_threshold','Trigger threshold','num',1,255,1,'Out of 255. The button keeps its normal job in the game.'],
+['look_scale','Gyro when not aiming','num',0,1,0.05,'Fraction of the strength used while the condition is not met, so the view can be looked around with the hands and the aim is close before the trigger goes down. 0 is off. Held rotations take no part.'],
+['look_pitch','Tilting too, when not aiming','bool','Off leaves up and down to the stick outside aiming, which suits games that level the camera on their own as you move.']]],
 ['Steadiness',0,[
 ['tighten','Ignore below','num',0,40,0.5,'deg/s. Pulls hand tremor toward zero instead of cutting it off.'],
 ['smooth_rate','Smooth below','num',0,80,0.5,'deg/s. Only slow movement is averaged, so flicks stay instant.'],
@@ -417,6 +419,12 @@ if(tr)tr.hidden=cond!==2;
 if(th)th.hidden=cond!==2;
 var bm=el('row_activation_mask');
 if(bm)bm.hidden=cond!==1;
+/* There is only an outside to look from with a condition that can be let
+   go of. */
+var outside=cond===1||cond===2;
+var ls=el('row_look_scale'),lp=el('row_look_pitch');
+if(ls)ls.hidden=!outside;
+if(lp)lp.hidden=!outside||!(c.look_scale>0);
 if(c.activation_mask!==undefined&&c.activation_mask!==mask){
 mask=c.activation_mask;paintButtons()}
 
@@ -541,8 +549,8 @@ var L=j.live;
 d.className=L.saturated?'bad':(L.active?'aim':'live');
 var st=el('v_state');
 st.textContent=L.saturated?'at the limit':
-(L.active?(L.fire?'aiming, steadied':'aiming'):'idle');
-st.className=L.saturated?'warn':(L.active?'on':'off');
+(L.active?(L.fire?'aiming, steadied':'aiming'):(L.looking?'looking':'idle'));
+st.className=L.saturated?'warn':(L.active||L.looking?'on':'off');
 el('v_hand').textContent=sgn(L.rate_yaw)+', '+sgn(L.rate_pitch);
 el('v_cam').textContent=sgn(L.cam_yaw)+', '+sgn(L.cam_pitch);
 el('v_defl').textContent=(L.out_frac*100).toFixed(1)+'%';

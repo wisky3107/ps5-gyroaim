@@ -44,8 +44,18 @@ hình Steam Input cho GTA V và RDR2.
 
 **Chế độ 1, đi bộ (`gta6.txt`)**
 
-- Gyro chỉ bật khi giữ L2, ngưỡng 40/255. Game góc nhìn thứ ba hợp với gyro gắn
-  vào nút ngắm hơn là bật suốt.
+- Giữ L2 (ngưỡng 40/255) thì gyro ngắm với độ nhạy đầy đủ.
+- Khi không giữ L2, gyro vẫn xoay camera ở **một nửa độ nhạy**
+  (`look_scale=0.5`). Fortnite gọi kiểu này là "Always" với độ nhạy thấp hơn
+  ngoài lúc ngắm. Nhờ vậy bạn nhìn quanh được bằng tay, và lúc bấm L2 tâm ngắm
+  đã ở gần mục tiêu. Chuyển từ nhìn sang ngắm diễn ra liền mạch, không bị giật.
+  - Stick phải vẫn hoạt động song song và không bao giờ bị gyro chiếm chỗ.
+  - Chỉ chạy với các trục đọc theo tốc độ; trục kiểu giữ góc (lái xe) không
+    tham gia. Rung theo tốc độ quay chỉ có khi ngắm.
+  - Nếu thấy chiều lên xuống đánh nhau với việc GTA tự cân lại camera khi chạy,
+    tắt "Tilting too, when not aiming" (`look_pitch=0`).
+  - Muốn gyro chỉ chạy khi ngắm như trước, đặt "Gyro when not aiming" về 0.
+  - Ô State trên portal hiện "looking" khi đang ở kiểu này.
 - Quay ngang ra stick phải theo trục ⇆, nghiêng lên xuống ra stick phải theo
   trục ⇅.
 - Độ nhạy 1.2 theo chiều ngang và 0.9 theo chiều dọc. Trục dọc thấp hơn một

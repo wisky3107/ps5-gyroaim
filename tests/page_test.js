@@ -223,6 +223,25 @@ async function conditions() {
   check('pressing a mode asks the service for it',
         sent.some(u => u === '/api/mode?n=0'), sent.join(' ') || 'nothing');
 
+  // Looking only means something with a condition that can be let go of,
+  // and whether tilting takes part only once looking is on at all.
+  state.config = { activation: 0, look_scale: 0.5 };
+  await refresh();
+  check('with Always there is no looking setting',
+        nodes['row_look_scale'].hidden === true,
+        String(nodes['row_look_scale'].hidden));
+  state.config = { activation: 2, look_scale: 0 };
+  await refresh();
+  check('under a trigger it is offered', nodes['row_look_scale'].hidden === false,
+        String(nodes['row_look_scale'].hidden));
+  check('but tilting waits until looking is on',
+        nodes['row_look_pitch'].hidden === true,
+        String(nodes['row_look_pitch'].hidden));
+  state.config = { activation: 2, look_scale: 0.5 };
+  await refresh();
+  check('and appears once it is', nodes['row_look_pitch'].hidden === false,
+        String(nodes['row_look_pitch'].hidden));
+
   // Measuring: each button asks for its measurement, and a result is only
   // offered once there is one, then sent as the setting it measures.
   state.measure = { what: 0, state: 0, marks: 0, count: 0, turn: 0,

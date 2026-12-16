@@ -85,6 +85,10 @@ void ga_config_defaults(ga_config_t *c)
      * on, about a third of a second after the last shot, and thresholds a
      * few times the resting ones: the shake of a shot is small and fast,
      * while pulling against recoil is larger and still gets through. */
+    /* Off: outside the condition the pad is left alone, as it always was. */
+    c->look_scale = 0.0f;
+    c->look_pitch = 1;
+
     c->fire_filter = GA_FIRE_OFF;
     c->fire_threshold = 40;
     c->fire_hold_ms = 350;
@@ -157,6 +161,8 @@ void ga_config_clamp(ga_config_t *c)
     c->modes = clampi(c->modes, 1, GA_MODE_MAX);
     c->mode_gesture = c->mode_gesture ? 1 : 0;
     c->mode_buzz = c->mode_buzz ? 1 : 0;
+    c->look_scale = clampf(c->look_scale, 0.0f, 1.0f);
+    c->look_pitch = c->look_pitch ? 1 : 0;
     c->fire_filter = clampi(c->fire_filter, GA_FIRE_OFF, GA_FIRE_L2);
     c->fire_threshold = clampi(c->fire_threshold, 1, 255);
     c->fire_hold_ms = clampi(c->fire_hold_ms, 0, 2000);
@@ -279,6 +285,9 @@ void ga_config_to_args(const ga_config_t *c, ga_args_t *a)
      * Watching for the gesture only matters when there is somewhere to go. */
     a->mode_gesture = (uint32_t)(c->mode_gesture && c->modes > 1);
     a->mode_buzz = (uint32_t)c->mode_buzz;
+
+    a->look_scale = c->look_scale;
+    a->look_pitch = (uint32_t)c->look_pitch;
 
     a->fire_filter = (uint32_t)c->fire_filter;
     a->fire_threshold = (uint32_t)c->fire_threshold;
@@ -505,6 +514,8 @@ void ga_config_title_path(const char *title, char *out, size_t n)
     I("modes", modes)                                    \
     I("mode_gesture", mode_gesture)                      \
     I("mode_buzz", mode_buzz)                            \
+    F("look_scale", look_scale)                          \
+    I("look_pitch", look_pitch)                          \
     I("fire_filter", fire_filter)                        \
     I("fire_threshold", fire_threshold)                  \
     I("fire_hold_ms", fire_hold_ms)                      \
