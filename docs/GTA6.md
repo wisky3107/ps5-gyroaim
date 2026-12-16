@@ -110,15 +110,45 @@ trên máy thật. Menu thực tế có thể khác một chút.
   mục tiêu sẽ giật camera ngược lại gyro. Jibb Smart khuyên tắt aim assist khi
   dùng gyro.
 
-## Hai con số cần đo trên máy
+## Đo camera của game (mục "Measure the game's camera" trên portal)
 
-1. **Tốc độ quay tối đa (`max_turn`)**: giữ L2 để ngắm, đẩy stick phải hết cỡ
-   sang phải, rồi bấm giờ ba vòng quay. Nhập `1080 ÷ số giây` vào
-   "Full-stick turn rate". Preset để tạm 300, là một con số đoán. Khi số này
-   đúng, độ nhạy 1.0 nghĩa là camera quay đúng bằng góc tay quay.
-2. **Deadzone của game (`game_deadzone`)**: giữ L2 rồi xoay tay cầm thật chậm.
-   Nếu camera đứng yên một lúc rồi mới chạy thì tăng số này. Nếu camera giật
-   ngay khi bắt đầu thì giảm xuống. Preset để 0.06.
+Ba con số trong mục "The game's camera" quyết định gyro có chính xác hay
+không. Preset đang để `max_turn` 300, `game_deadzone` 0.06 và `game_power`
+1.0, cả ba đều là số đoán. Công cụ đo cho phép đo ngay trong game: stub tự đẩy
+stick phải, còn bạn bấm **Cross** để đánh dấu. Trong lúc đo, game không nhận
+được phím Cross nên nhân vật không nhảy.
+
+Trước khi đo, tắt Aim Acceleration trong game, rồi đứng nhìn vào một vật dễ
+nhận ra (cột đèn, góc nhà...). Đo theo thứ tự sau:
+
+1. **Deadzone**: bấm nút Deadzone trên điện thoại, giữ L2 rồi bấm Cross. Stick
+   bắt đầu nhích dần sang phải, mỗi 0,15 giây một nấc. Bấm Cross ngay khi thấy
+   camera bắt đầu nhúc nhích. Công cụ tự trừ một nấc để bù thời gian phản xạ.
+2. **Turn rate**: bấm Turn rate, giữ L2 rồi bấm Cross, camera sẽ quay với stick
+   hết cỡ. Mỗi lần vật mốc đi qua tâm ngắm thì bấm Cross. Bấm tối đa năm lần;
+   ba lần là đủ, sau đó bấm Cancel. Công cụ chỉ tính thời gian giữa lần đánh
+   dấu đầu và cuối, nên thời gian phản xạ triệt tiêu nhau và đoạn camera đang
+   tăng tốc lúc đầu không bị tính vào.
+3. **Curve**: làm giống Turn rate, nhưng stick chỉ đẩy 55%. Công cụ so tốc độ
+   này với tốc độ hết cỡ để suy ra số mũ đường cong. Vì vậy phải đo sau hai mục
+   trên.
+
+Mỗi kết quả hiện ra kèm nút **Use**. Kết quả chỉ được đề xuất, không tự áp
+dụng, nên một lần đo sai không làm mất cài đặt đang có. Kết quả bị xoá khi đổi
+game. Nên đo mỗi mục hai lần; nếu hai lần lệch nhau dưới 5% là được.
+
+## Ổn định tâm khi bắn
+
+GTA VI tạo lực cản ở cò R2 và rung tay cầm mỗi khi bắn. Gyro đọc cú rung đó
+thành chuyển động ngắm, nên tâm ngắm rung theo đúng lúc bắn. Preset bật mục
+"Steadier while firing" (R2 fires): trong lúc giữ R2 và thêm 0,35 giây sau khi
+nhả, phần lọc run tay được nâng lên 15°/s và phần làm mượt lên 25°/s. Rung do
+súng là chuyển động nhỏ và nhanh nên bị lọc mất. Kéo tay xuống để ghìm giật
+súng là chuyển động lớn hơn nên vẫn đi qua. Lúc đang lọc, ô State trên portal
+hiện "aiming, steadied".
+
+Nếu thấy ghìm giật súng bị ì, giảm "Ignore below, firing" xuống 10. Nếu tâm
+vẫn rung khi bắn, tăng "Smooth below, firing" lên 35 hoặc 40.
 
 ## Nếu chiều lái bị ngược
 

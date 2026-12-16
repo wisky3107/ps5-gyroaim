@@ -420,6 +420,94 @@ static void build_args(const ga_web_state_t *web, const ga_modes_t *m,
     settings->mode = (uint32_t)m->mode;
 }
 
+/* Copies a measurement's progress to the page and, once the stub says it is
+ * done, works out the number and stands the measurement down. Called with the
+ * portal's lock held. Results are offered on the page, not applied. */
+static void follow_measurement(ga_web_state_t *web, ga_args_t *settings,
+                               const ga_args_t *t, int64_t age_ms)
+{
+    /* The stub has not picked up this measurement yet. */
+    if (t->measure_seen != settings->measure_seq)
+        return;
+
+    web->m_state = (int)t->measure_state;
+    web->m_marks = (int)t->measure_marks;
+    web->m_count = (int)t->measure_count;
+
+    if (t->measure_state == GA_MSTATE_ARMED && age_ms > 120000) {
+        settings->measure_kind = GA_MEASURE_NONE;
+        web->m_what = GA_ASK_NONE;
+        snprintf(web->m_msg, sizeof(web->m_msg),
+                 "gave up: Cross was not pressed within two minutes");
+        return;
+    }
+    if (t->measure_state == GA_MSTATE_RUNNING) {
+        if (web->m_what == GA_ASK_DEADZONE)
+            snprintf(web->m_msg, sizeof(web->m_msg),
+                     "pushing %d of 127: press Cross the moment it moves",
+                     web->m_count);
+        else
+            snprintf(web->m_msg, sizeof(web->m_msg),
+                     "spinning: press Cross each time the landmark passes "
+                     "(%d of %u)", web->m_marks, GA_MEASURE_MARKS);
+        return;
+    }
+    if (t->measure_state != GA_MSTATE_DONE)
+        return;
+
+    int what = web->m_what;
+    settings->measure_kind = GA_MEASURE_NONE;
+    web->m_what = GA_ASK_NONE;
+
+    if (what == GA_ASK_DEADZONE) {
+        float dz = ga_measure_deadzone(t->measure_count);
+        if (dz <= 0.0f) {
+            snprintf(web->m_msg, sizeof(web->m_msg),
+                     "the view was never seen to move; try again");
+            return;
+        }
+        web->res_deadzone = dz;
+        snprintf(web->m_msg, sizeof(web->m_msg), "deadzone %.3f", (double)dz);
+        ga_log("measured: stick deadzone %.3f", (double)dz);
+        return;
+    }
+
+    float rate = ga_measure_turn_rate(t->measure_t, t->measure_marks);
+    if (rate <= 0.0f) {
+        snprintf(web->m_msg, sizeof(web->m_msg),
+                 "too few passes marked; at least three presses after the "
+                 "first are needed");
+        return;
+    }
+    if (what == GA_ASK_TURN) {
+        web->res_turn = rate;
+        snprintf(web->m_msg, sizeof(web->m_msg),
+                 "full-stick turn rate %.0f deg/s", (double)rate);
+        ga_log("measured: full-stick turn rate %.1f deg/s", (double)rate);
+        return;
+    }
+
+    /* Part way: the curve follows from this and the full rate, which is the
+     * one just measured if there is one, or the one in the settings. */
+    web->res_partial = rate;
+    float full = web->res_turn > 0.0f ? web->res_turn : web->cfg.max_turn;
+    float dz = web->res_deadzone > 0.0f ? web->res_deadzone
+                                        : web->cfg.game_deadzone;
+    web->res_power = ga_measure_power(full, rate, GA_PARTIAL_DEFL, dz,
+                                      web->cfg.game_outer);
+    if (web->res_power > 0.0f) {
+        snprintf(web->m_msg, sizeof(web->m_msg),
+                 "%.0f deg/s part way, so a curve of %.2f", (double)rate,
+                 (double)web->res_power);
+        ga_log("measured: %.1f deg/s at %.2f, curve %.2f", (double)rate,
+               (double)GA_PARTIAL_DEFL, (double)web->res_power);
+    } else {
+        snprintf(web->m_msg, sizeof(web->m_msg),
+                 "%.0f deg/s part way, which does not fit a curve; measure "
+                 "the full rate and the deadzone first", (double)rate);
+    }
+}
+
 static const char *const k_mode_names[GA_MODE_MAX] = {
     "on foot", "vehicle", "flying"
 };
@@ -429,6 +517,7 @@ int main(void)
     pid_t game = -1;
     char title[GA_TITLE_ID_MAX] = "";
     static ga_modes_t modes;
+    int64_t measure_since = 0;
     uint32_t last_gesture = 0;
     int have_gesture = 0;       /* last_gesture means something yet */
     uint32_t cal_epoch = 1;
@@ -539,6 +628,35 @@ int main(void)
             web.cfg_dirty = 1;
             ga_log("settings will now be kept in %s", modes.active_path);
         }
+        if (web.measure_request) {
+            int ask = web.measure_request;
+            web.measure_request = 0;
+            if (ask == GA_ASK_CANCEL || !attached) {
+                settings.measure_kind = GA_MEASURE_NONE;
+                web.m_what = GA_ASK_NONE;
+                snprintf(web.m_msg, sizeof(web.m_msg), "%s",
+                         attached ? "cancelled"
+                                  : "start the game first; this measures it");
+            } else {
+                settings.measure_kind = ask == GA_ASK_DEADZONE
+                                            ? GA_MEASURE_RAMP
+                                            : GA_MEASURE_SPIN;
+                settings.measure_defl = ask == GA_ASK_CURVE ? GA_PARTIAL_DEFL
+                                                            : 1.0f;
+                settings.measure_seq++;
+                web.m_what = ask;
+                web.m_state = GA_MSTATE_ARMED;
+                web.m_marks = 0;
+                web.m_count = 0;
+                measure_since = ms;
+                snprintf(web.m_msg, sizeof(web.m_msg),
+                         "armed: hold L2 to aim, then press Cross");
+                ga_log("measuring %s",
+                       ask == GA_ASK_TURN ? "the full-stick turn rate"
+                       : ask == GA_ASK_CURVE ? "the turn rate part way"
+                                             : "the stick deadzone");
+            }
+        }
         if (web.mode_request) {
             int want = web.mode_request - 1;
             web.mode_request = 0;
@@ -623,6 +741,13 @@ int main(void)
                 ga_log("%s has %d modes; two fingers on the touchpad switch "
                        "them", title, web.cfg.modes);
             build_args(&web, &modes, &settings, cal_epoch);
+            /* A measurement belongs to the game it was started in, and so
+             * do its results. */
+            settings.measure_kind = GA_MEASURE_NONE;
+            web.m_what = GA_ASK_NONE;
+            web.m_msg[0] = '\0';
+            web.res_turn = web.res_partial = 0.0f;
+            web.res_deadzone = web.res_power = 0.0f;
             pthread_mutex_unlock(&web.lock);
 
             publish_status(&web, 0, title, "attaching", NULL, 0);
@@ -722,6 +847,10 @@ int main(void)
                 }
                 last_gesture = telemetry.gesture_seq;
                 have_gesture = 1;
+
+                if (settings.measure_kind != GA_MEASURE_NONE)
+                    follow_measurement(&web, &settings, &telemetry,
+                                       ms - measure_since);
 
                 /* Learn the gyro's resting offset while the pad is still. */
                 uint32_t before = cal_epoch;

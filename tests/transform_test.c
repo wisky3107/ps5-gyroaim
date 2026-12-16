@@ -853,6 +853,149 @@ int main(void)
     run(&a, &x, &y);
     check("let go, the gyro has it again", x > 140, x, 200);
 
+    printf("firing holds the aim steadier, then lets go\n");
+    {
+        uint8_t buf[GA_PAD_SIZE];
+
+        ga_config_defaults(&c);
+        c.activation = GA_ACT_ALWAYS;
+        c.tighten = 0.0f;
+        c.smooth_rate = 0.0f;
+        c.carry_cap = 0.0f;
+        c.space = GA_SPACE_LOCAL;
+        c.calibrate = 0;
+        c.game_deadzone = 0.0f;
+        c.game_outer = 0.0f;
+        c.game_power = 1.0f;
+        c.max_turn = 60.0f;            /* so a slow turn is many counts */
+        c.fire_filter = GA_FIRE_R2;
+        c.fire_hold_ms = 300;
+        c.fire_tighten = 20.0f;
+        c.fire_smooth = 0.0f;
+        ga_config_clamp(&c);
+        sample_reset();
+        prepare(&a, &c);
+        g_when = 1000000;
+
+        /* A slow 5 deg/s turn: the size of a shot's shake, not of an aim. */
+        set_float(GA_OFF_ANGVEL + 4, -5.0f / 57.29578f);
+        int calm = 0, shooting = 0, after = 0, later = 0;
+        for (int tick = 0; tick < 150; tick++) {
+            g_sample[GA_OFF_R2] = (tick >= 20 && tick < 60) ? 255 : 0;
+            a.age = 0;
+            sample_timestamp(g_when);
+            g_when += 8000;
+            memset(buf, 0, sizeof(buf));
+            ga_stub_read_state(1, buf, &a);
+            int moved = (int)buf[GA_OFF_RX] - 128;
+            if (tick == 19) calm = moved;
+            if (tick == 59) shooting = moved;
+            if (tick == 80) after = moved;          /* 160 ms after */
+            if (tick == 140) later = moved;         /* 640 ms after */
+        }
+        check("a slow turn moves the stick when not firing", calm > 0, calm, 2);
+        check("while firing the same turn is pulled in",
+              shooting * 2 < calm + 1 && shooting < calm, shooting, 0);
+        check("and stays pulled in just after the shot", after < calm, after,
+              0);
+        check("then it lets go", later == calm, later, calm);
+        check("and the page is told it has stopped", a.fire_active == 0,
+              a.fire_active, 0);
+    }
+
+    printf("measuring the turn rate drives the stick and reads the marks\n");
+    {
+        uint8_t buf[GA_PAD_SIZE];
+        uint32_t btn;
+        int cross_seen = 0, armed_rx = 0, running_rx = 0;
+
+        ga_config_defaults(&c);
+        c.calibrate = 0;
+        ga_config_clamp(&c);
+        sample_reset();
+        prepare(&a, &c);
+        a.measure_kind = GA_MEASURE_SPIN;
+        a.measure_defl = 1.0f;
+        a.measure_seq = 1;
+        g_when = 1000000;
+
+        /* Presses at 0 s (start), then 1.2, 2.4 and 3.6 s: three marks,
+         * two laps of 1.2 s, so 300 deg/s. */
+        const uint64_t press_at[] = { 200000, 1400000, 2600000, 3800000 };
+        for (int tick = 0; tick < 520; tick++) {
+            uint64_t now = (uint64_t)tick * 8000u;
+            int down = 0;
+            for (unsigned p = 0; p < 4; p++)
+                if (now >= press_at[p] && now < press_at[p] + 80000u)
+                    down = 1;
+            btn = down ? GA_BTN_CROSS : 0u;
+            memcpy(g_sample + GA_OFF_BUTTONS, &btn, sizeof(btn));
+            a.age = 0;
+            sample_timestamp(g_when + now);
+            memset(buf, 0, sizeof(buf));
+            ga_stub_read_state(1, buf, &a);
+            memcpy(&btn, buf + GA_OFF_BUTTONS, sizeof(btn));
+            if (btn & GA_BTN_CROSS)
+                cross_seen++;
+            if (tick == 10)
+                armed_rx = buf[GA_OFF_RX];
+            if (tick == 100)
+                running_rx = buf[GA_OFF_RX];
+        }
+        float rate = ga_measure_turn_rate(a.measure_t, a.measure_marks);
+        check("armed, the stick is the hands'", armed_rx == 128, armed_rx,
+              128);
+        check("running, the stick is pushed all the way", running_rx == 255,
+              running_rx, 255);
+        check("the game never sees Cross", cross_seen == 0, cross_seen, 0);
+        check("three marks are recorded", a.measure_marks == 3,
+              a.measure_marks, 3);
+        check("which make 300 deg/s", fabsf(rate - 300.0f) < 1.0f, rate,
+              300.0);
+    }
+
+    printf("measuring the deadzone creeps the stick until told to stop\n");
+    {
+        uint8_t buf[GA_PAD_SIZE];
+        uint32_t btn;
+        int rx_at_2s = 0;
+
+        ga_config_defaults(&c);
+        c.calibrate = 0;
+        ga_config_clamp(&c);
+        sample_reset();
+        prepare(&a, &c);
+        a.measure_kind = GA_MEASURE_RAMP;
+        a.measure_seq = 7;
+        g_when = 1000000;
+
+        /* Start at 0.1 s; "it moved" at 3.1 s, which is 20 counts. */
+        for (int tick = 0; tick < 450; tick++) {
+            uint64_t now = (uint64_t)tick * 8000u;
+            int down = (now >= 100000u && now < 180000u) ||
+                       (now >= 3100000u && now < 3180000u);
+            btn = down ? GA_BTN_CROSS : 0u;
+            memcpy(g_sample + GA_OFF_BUTTONS, &btn, sizeof(btn));
+            a.age = 0;
+            sample_timestamp(g_when + now);
+            memset(buf, 0, sizeof(buf));
+            ga_stub_read_state(1, buf, &a);
+            if (tick == 262)             /* 2.0 s into the ramp */
+                rx_at_2s = buf[GA_OFF_RX];
+        }
+        check("the stick creeps a count every 150 ms",
+              abs(rx_at_2s - (128 + 13)) <= 1, rx_at_2s, 141);
+        check("the press stops it", a.measure_state == GA_MSTATE_DONE,
+              a.measure_state, GA_MSTATE_DONE);
+        check("at the count it had reached", a.measure_count == 20,
+              a.measure_count, 20);
+        float dz = ga_measure_deadzone(a.measure_count);
+        check("which is a deadzone of 19/127, one count allowed for reaction",
+              fabsf(dz - 19.0f / 127.0f) < 0.001f, dz, 19.0 / 127.0);
+        check("done, the stick is the hands' again",
+              buf[GA_OFF_RX] == 128, buf[GA_OFF_RX], 128);
+    }
+
     printf(failures ? "\n%d failure(s)\n" : "\nall transform checks passed\n",
            failures);
     return failures ? 1 : 0;

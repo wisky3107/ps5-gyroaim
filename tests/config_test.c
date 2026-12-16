@@ -332,6 +332,29 @@ int main(void)
               foot.max_turn);
     }
 
+    printf("measurements turn into settings\n");
+    {
+        uint64_t marks[GA_MEASURE_MARKS] = { 1000000, 2200000, 3400000 };
+        float r = ga_measure_turn_rate(marks, 3);
+        check("two laps of 1.2 s is 300 deg/s", fabsf(r - 300.0f) < 0.5f, r,
+              300.0);
+        check("one lap is not enough to trust",
+              ga_measure_turn_rate(marks, 2) == 0.0f, 0, 0);
+        check("a ramp that never saw movement says nothing",
+              ga_measure_deadzone(0) == 0.0f, 0, 0);
+
+        /* A game with a deadzone of 0.1 and a square curve turns at a
+         * quarter of full speed halfway along its live travel. */
+        float p = ga_measure_power(300.0f, 75.0f, 0.55f, 0.1f, 0.0f);
+        check("a square curve is measured as 2", fabsf(p - 2.0f) < 0.01f, p,
+              2.0);
+        p = ga_measure_power(300.0f, 150.0f, 0.55f, 0.1f, 0.0f);
+        check("a straight one as 1", fabsf(p - 1.0f) < 0.01f, p, 1.0);
+        check("a part-way push inside the deadzone says nothing",
+              ga_measure_power(300.0f, 10.0f, 0.55f, 0.6f, 0.0f) == 0.0f, 0,
+              0);
+    }
+
     printf(failures ? "\nconfig checks FAILED\n"
                     : "\nall config checks passed\n");
     return failures ? 1 : 0;

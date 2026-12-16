@@ -81,6 +81,16 @@ void ga_config_defaults(ga_config_t *c)
      * change how the game's own haptics feel until it sets them again. */
     c->mode_buzz = 0;
 
+    /* Off by default, since which trigger fires is the game's choice. When
+     * on, about a third of a second after the last shot, and thresholds a
+     * few times the resting ones: the shake of a shot is small and fast,
+     * while pulling against recoil is larger and still gets through. */
+    c->fire_filter = GA_FIRE_OFF;
+    c->fire_threshold = 40;
+    c->fire_hold_ms = 350;
+    c->fire_tighten = 15.0f;
+    c->fire_smooth = 25.0f;
+
     c->calibrate = 1;
 
     c->rumble = 0;
@@ -147,6 +157,11 @@ void ga_config_clamp(ga_config_t *c)
     c->modes = clampi(c->modes, 1, GA_MODE_MAX);
     c->mode_gesture = c->mode_gesture ? 1 : 0;
     c->mode_buzz = c->mode_buzz ? 1 : 0;
+    c->fire_filter = clampi(c->fire_filter, GA_FIRE_OFF, GA_FIRE_L2);
+    c->fire_threshold = clampi(c->fire_threshold, 1, 255);
+    c->fire_hold_ms = clampi(c->fire_hold_ms, 0, 2000);
+    c->fire_tighten = clampf(c->fire_tighten, 0.0f, 60.0f);
+    c->fire_smooth = clampf(c->fire_smooth, 0.0f, 120.0f);
 
     c->calibrate = c->calibrate ? 1 : 0;
     for (int i = 0; i < 3; i++)
@@ -264,6 +279,12 @@ void ga_config_to_args(const ga_config_t *c, ga_args_t *a)
      * Watching for the gesture only matters when there is somewhere to go. */
     a->mode_gesture = (uint32_t)(c->mode_gesture && c->modes > 1);
     a->mode_buzz = (uint32_t)c->mode_buzz;
+
+    a->fire_filter = (uint32_t)c->fire_filter;
+    a->fire_threshold = (uint32_t)c->fire_threshold;
+    a->fire_hold_ms = (uint32_t)c->fire_hold_ms;
+    a->fire_tighten = c->fire_tighten;
+    a->fire_smooth = c->fire_smooth;
 
     for (int i = 0; i < 3; i++)
         a->bias[i] = c->bias[i];
@@ -484,6 +505,11 @@ void ga_config_title_path(const char *title, char *out, size_t n)
     I("modes", modes)                                    \
     I("mode_gesture", mode_gesture)                      \
     I("mode_buzz", mode_buzz)                            \
+    I("fire_filter", fire_filter)                        \
+    I("fire_threshold", fire_threshold)                  \
+    I("fire_hold_ms", fire_hold_ms)                      \
+    F("fire_tighten", fire_tighten)                      \
+    F("fire_smooth", fire_smooth)                        \
     I("calibrate", calibrate)                            \
     I("rumble", rumble)                                  \
     I("rumble_period_ms", rumble_period_ms)              \
@@ -740,6 +766,45 @@ int ga_config_save_diff(const ga_config_t *c, const ga_config_t *base,
 
     fclose(f);
     return 0;
+}
+
+/* ---- measuring the game's camera ----------------------------------------- */
+
+float ga_measure_turn_rate(const volatile uint64_t *marks, unsigned n)
+{
+    if (!marks || n < 3u)
+        return 0.0f;      /* two laps at least: one is too easily misjudged */
+    if (n > GA_MEASURE_MARKS)
+        n = GA_MEASURE_MARKS;
+    uint64_t first = marks[0], last = marks[n - 1];
+    if (last <= first)
+        return 0.0f;
+    double seconds = (double)(last - first) / 1e6;
+    return (float)(360.0 * (double)(n - 1) / seconds);
+}
+
+float ga_measure_deadzone(unsigned count)
+{
+    if (count == 0u || count > 127u)
+        return 0.0f;
+    unsigned moved = count > 1u ? count - 1u : count;
+    return (float)moved / 127.0f;
+}
+
+float ga_measure_power(float full_rate, float partial_rate, float deflection,
+                       float deadzone, float outer)
+{
+    float live = 1.0f - deadzone - outer;
+
+    if (full_rate <= 0.0f || partial_rate <= 0.0f || live <= 0.01f)
+        return 0.0f;
+    float t = (deflection - deadzone) / live;
+    float ratio = partial_rate / full_rate;
+    /* A partial push past the outer deadzone, or one inside the inner, says
+     * nothing about the curve between them. */
+    if (t <= 0.02f || t >= 0.98f || ratio <= 0.0f || ratio >= 1.0f)
+        return 0.0f;
+    return (float)(log((double)ratio) / log((double)t));
 }
 
 int ga_mode_after_gesture(int mode, int modes, int kind)

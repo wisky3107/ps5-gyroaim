@@ -545,9 +545,10 @@ int ga_inject_remove(ga_inject_t *in)
     /* The mapping is deliberately left in place. A thread could be inside the
      * stub right now, and unmapping code out from under it would crash the
      * game; one spare page costs nothing and dies with the process. */
+    unsigned total = a->hook_count;     /* read before the page is freed */
     free(a);
     in->installed = 0;
-    return restored == a->hook_count ? 0 : -1;
+    return restored == total ? 0 : -1;
 }
 
 #else

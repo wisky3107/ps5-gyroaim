@@ -61,6 +61,16 @@ tighten=5.0000
 smooth_rate=6.0000
 carry_cap=0.2500
 
+# R2 fires. GTA VI pushes back on the trigger and buzzes the pad on every
+# shot, and the gyro reads that shake as aim. While R2 is held and for 0.35 s
+# after, slow movement is tightened up to 15 deg/s and smoothed up to 25 deg/s.
+# Pulling down against recoil is faster than that and still gets through.
+fire_filter=1
+fire_threshold=40
+fire_hold_ms=350
+fire_tighten=15.0000
+fire_smooth=25.0000
+
 merge_stick=1
 stick_deadzone=20
 stick_pauses=0

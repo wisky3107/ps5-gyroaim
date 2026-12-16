@@ -7,6 +7,19 @@
 
 #include <pthread.h>
 
+/* What the portal may ask to measure. */
+enum {
+    GA_ASK_NONE = 0,
+    GA_ASK_TURN,          /* turn rate at full stick */
+    GA_ASK_CURVE,         /* turn rate at GA_PARTIAL_DEFL, for the curve */
+    GA_ASK_DEADZONE,
+    GA_ASK_CANCEL,
+};
+
+/* Far enough past any likely deadzone to land on the curve, far enough from
+ * the edge to say something about its shape. */
+#define GA_PARTIAL_DEFL 0.55f
+
 /* State shared between the service loop and the portal thread. */
 typedef struct {
     pthread_mutex_t lock;
@@ -21,6 +34,20 @@ typedef struct {
     int         rest_request;   /* portal asked to make here the rest position */
     int         mode_request;   /* 1 + the mode the portal asked for, or 0 */
     int         mode;           /* the mode in force, 0 based */
+
+    /* Measuring the game's camera. The request is one of GA_ASK_*; the rest
+     * is progress and results for the page. Results are offered, never
+     * applied: the page has a button for each. */
+    int         measure_request;
+    int         m_what;         /* GA_ASK_* in progress, 0 when idle */
+    int         m_state;        /* GA_MSTATE_* */
+    int         m_marks;
+    int         m_count;
+    float       res_turn;       /* deg/s at full stick, 0 if not measured */
+    float       res_partial;    /* deg/s at GA_PARTIAL_DEFL */
+    float       res_deadzone;   /* fraction of travel */
+    float       res_power;      /* exponent */
+    char        m_msg[128];
     int         uninstall;      /* 1 keep settings, 2 take those too */
     int         kstuff;         /* can the transform be installed at all */
     char        path[GA_PATH_MAX];   /* where settings are being kept */

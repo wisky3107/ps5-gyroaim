@@ -148,6 +148,36 @@ The dashed line is the game's ceiling.</p></div>
 the other direction. A row can drive more than one control, so one rotation can
 move both sticks, and a column can be fed by more than one rotation.</p>
 </div></details></section>
+<section id='measure'><details><summary>Measure the game's camera</summary>
+<div class='body'>
+<p class='note'>The numbers under "The game's camera" decide how true the aim
+is, and they belong to the game, so measure them rather than guess. In game,
+face something easy to spot. Each measurement takes over the right stick and
+Cross; the game is not shown Cross while one is armed.</p>
+<p class='note'><b>Deadzone</b>: hold L2, press Cross, and the stick starts
+creeping over. Press Cross again the moment the view moves.<br>
+<b>Turn rate</b>: hold L2, press Cross, and the view spins at full stick. Press
+Cross each time your landmark passes the crosshair, up to five times; three is
+enough, then Cancel.<br>
+<b>Curve</b>: the same, part way over. Do it last: it uses the other two.<br>
+Set aim acceleration off in the game first, or the spin speeds up as it
+goes.</p>
+<div class='btns'>
+<button id='mDead'>Deadzone</button>
+<button id='mTurn'>Turn rate</button>
+<button class='flat' id='mCurve'>Curve</button>
+<button class='flat' id='mCancel'>Cancel</button>
+</div>
+<p class='note' id='mMsg'></p>
+<div class='row'><span class='lbl'>Deadzone<span class='hint' id='rDead'>not
+measured</span></span><button class='flat' id='useDead' hidden>Use</button></div>
+<div class='row'><span class='lbl'>Full-stick turn rate<span class='hint'
+id='rTurn'>not measured</span></span><button class='flat' id='useTurn'
+hidden>Use</button></div>
+<div class='row'><span class='lbl'>Response curve<span class='hint'
+id='rCurve'>not measured</span></span><button class='flat' id='useCurve'
+hidden>Use</button></div>
+</div></details></section>
 <div id='form'></div>
 <section id='holdbits' hidden><details open><summary>Rest position</summary>
 <div class='body'>
@@ -202,6 +232,12 @@ var SPEC=[
 ['tighten','Ignore below','num',0,40,0.5,'deg/s. Pulls hand tremor toward zero instead of cutting it off.'],
 ['smooth_rate','Smooth below','num',0,80,0.5,'deg/s. Only slow movement is averaged, so flicks stay instant.'],
 ['carry_cap','Flick carry','num',0,1.5,0.05,'How much of an over-fast flick is held back and delivered just after.']]],
+['Firing',0,[
+['fire_filter','Steadier while firing','sel',[[0,'Off'],[1,'R2 fires'],[2,'L2 fires']],'A shot shakes the pad through the trigger and the haptics, and the gyro reads that as aim. While the fire trigger is held, and a moment after, the two settings below take over from the steadiness ones when they are higher.'],
+['fire_threshold','Fire trigger threshold','num',1,255,1,'Out of 255.'],
+['fire_hold_ms','Keep it for','num',0,1000,10,'Milliseconds after the trigger is let go.'],
+['fire_tighten','Ignore below, firing','num',0,60,0.5,'deg/s'],
+['fire_smooth','Smooth below, firing','num',0,120,0.5,'deg/s. Pulling against recoil is faster than this and still gets through.']]],
 ['The physical stick',0,[
 ['merge_stick','Combine with the stick','bool','Lets the stick and the gyro steer together.'],
 ['stick_deadzone','Stick counts to ignore','num',0,120,1,'How far the stick must move before it counts as being used.'],
@@ -311,6 +347,7 @@ K.push(k);
 var hint=null;
 h+="<div class='row' id='row_"+k+"'><span class='lbl'>"+esc(lab);
 if(kind==='bool'){hint=f[3]}
+else if(kind==='sel'){hint=f[4]}
 else if(kind==='num'){hint=f[6];META[k].step=f[5];META[k].min=f[3];META[k].max=f[4]}
 if(hint)h+="<span class='hint'>"+esc(hint)+"</span>";
 h+='</span>';
@@ -495,6 +532,7 @@ el('statusText').textContent=j.status;
 el('where').textContent=j.title?('game '+j.title):'';
 el('pathNote').textContent='Settings are being kept in '+j.path;
 paintModes(j.config.modes||1,j.mode||0);
+if(j.measure)paintMeasure(j.measure);
 var d=el('dot');
 if(!j.live){d.className='';['v_state','v_hand','v_cam','v_defl','v_in','v_out','v_trig',
 'v_drift','v_held','v_ref'].forEach(function(i){if(el(i))el(i).textContent='-'});
@@ -502,7 +540,8 @@ trail=[];drawCurve();drawSens();return}
 var L=j.live;
 d.className=L.saturated?'bad':(L.active?'aim':'live');
 var st=el('v_state');
-st.textContent=L.saturated?'at the limit':(L.active?'aiming':'idle');
+st.textContent=L.saturated?'at the limit':
+(L.active?(L.fire?'aiming, steadied':'aiming'):'idle');
 st.className=L.saturated?'warn':(L.active?'on':'off');
 el('v_hand').textContent=sgn(L.rate_yaw)+', '+sgn(L.rate_pitch);
 el('v_cam').textContent=sgn(L.cam_yaw)+', '+sgn(L.cam_pitch);
@@ -554,6 +593,30 @@ for(var i=0;i<3;i++){
 var b=el('mode_'+i);
 b.hidden=i>=n;
 b.className='flat mbtn'+(i===cur?' cur':'')}}
+/* Results are offered, not applied: a measurement that went wrong should
+   cost a press of Cancel, not the setting it would have replaced. */
+var MRES={};
+function paintMeasure(m){
+el('mMsg').textContent=m.msg||'';
+MRES={game_deadzone:m.deadzone,max_turn:m.turn,game_power:m.power};
+el('rDead').textContent=m.deadzone>0?m.deadzone.toFixed(3)+' of travel':'not measured';
+el('rTurn').textContent=m.turn>0?Math.round(m.turn)+' deg/s':'not measured';
+el('rCurve').textContent=m.power>0?m.power.toFixed(2)+' ('+Math.round(m.partial)+
+' deg/s at '+Math.round(m.defl*100)+'%)':'not measured';
+el('useDead').hidden=!(m.deadzone>0);
+el('useTurn').hidden=!(m.turn>0);
+el('useCurve').hidden=!(m.power>0);
+el('mCancel').className=m.what?'':'flat'}
+[['mTurn',1],['mCurve',2],['mDead',3],['mCancel',4]].forEach(function(b){
+el(b[0]).addEventListener('click',function(){
+fetch('/api/measure?what='+b[1]).then(tick)})});
+[['useDead','game_deadzone'],['useTurn','max_turn'],['useCurve','game_power']]
+.forEach(function(b){
+el(b[0]).addEventListener('click',function(){
+var v=MRES[b[1]];
+if(!(v>0))return;
+fetch('/api/set?'+b[1]+'='+v).then(function(r){return r.json()})
+.then(function(j){apply(j.config)}).catch(function(){})})});
 [0,1,2].forEach(function(i){
 el('mode_'+i).addEventListener('click',function(){
 fetch('/api/mode?n='+i).then(tick)})});

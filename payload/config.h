@@ -94,6 +94,15 @@ typedef struct {
     int   mode_gesture;
     int   mode_buzz;
 
+    /* Steadier while firing: which trigger fires (GA_FIRE_*), how far it must
+     * be pulled, how long the effect outlasts it, and the tightening and
+     * smoothing thresholds in force meanwhile. */
+    int   fire_filter;
+    int   fire_threshold;
+    int   fire_hold_ms;
+    float fire_tighten;
+    float fire_smooth;
+
     /* drift */
     int   calibrate;           /* learn the resting offset automatically */
     float bias[3];             /* rad/s, learned or set by hand */
@@ -155,6 +164,23 @@ int ga_config_save_diff(const ga_config_t *c, const ga_config_t *base,
  * vehicle mode, and back to on foot from anywhere else; a hold goes to the
  * third mode and back. With fewer modes a hold acts as a tap. */
 int ga_mode_after_gesture(int mode, int modes, int kind);
+
+/* ---- measuring the game's camera ----------------------------------------- */
+
+/* Turn rate in degrees a second from the landmark marks of a SPIN: one full
+ * turn between each mark and the next. Uses the first mark and the last, so
+ * reaction time cancels. 0 when there are too few marks to say. */
+float ga_measure_turn_rate(const volatile uint64_t *marks, unsigned n);
+
+/* The deadzone as a fraction of travel, from the count a RAMP stopped at.
+ * One count is taken off for the press arriving a moment after the camera
+ * moved. 0 when the ramp never saw the camera move. */
+float ga_measure_deadzone(unsigned count);
+
+/* The response curve's exponent from the turn rate at full deflection and at
+ * a partial one, given the deadzones. 0 when it cannot be worked out. */
+float ga_measure_power(float full_rate, float partial_rate, float deflection,
+                       float deadzone, float outer);
 
 /* Takes the service off the console: the copy pldmgr starts at boot, its line
  * in pldmgr's list, and optionally everything under GA_DIR. The running

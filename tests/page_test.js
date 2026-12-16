@@ -223,6 +223,39 @@ async function conditions() {
   check('pressing a mode asks the service for it',
         sent.some(u => u === '/api/mode?n=0'), sent.join(' ') || 'nothing');
 
+  // Measuring: each button asks for its measurement, and a result is only
+  // offered once there is one, then sent as the setting it measures.
+  state.measure = { what: 0, state: 0, marks: 0, count: 0, turn: 0,
+                    partial: 0, deadzone: 0, power: 0, defl: 0.55, msg: '' };
+  await refresh();
+  check('nothing measured, nothing offered',
+        nodes['useTurn'].hidden === true && nodes['useDead'].hidden === true,
+        String(nodes['useTurn'].hidden));
+  sent.length = 0;
+  nodes['mDead'].fire('click');
+  nodes['mTurn'].fire('click');
+  nodes['mCurve'].fire('click');
+  nodes['mCancel'].fire('click');
+  await settle();
+  check('each measure button asks for its own measurement',
+        ['what=3', 'what=1', 'what=2', 'what=4'].every(
+          w => sent.includes('/api/measure?' + w)),
+        sent.filter(u => /measure/.test(u)).join(' '));
+
+  state.measure = Object.assign({}, state.measure,
+                                { turn: 287.4, deadzone: 0.071 });
+  await refresh();
+  check('a measured turn rate is offered', nodes['useTurn'].hidden === false,
+        nodes['rTurn'].textContent);
+  sent.length = 0;
+  nodes['useTurn'].fire('click');
+  await settle();
+  check('and using it sets the turn rate',
+        sent.some(u => u === '/api/set?max_turn=287.4'),
+        sent.join(' ') || 'nothing');
+  check('a curve not measured is not offered',
+        nodes['useCurve'].hidden === true, String(nodes['useCurve'].hidden));
+
   console.log(failures ? '\npage checks FAILED' : '\nall page checks passed');
   process.exit(failures ? 1 : 0);
 }

@@ -28,6 +28,7 @@
  * applied twice.
  */
 #include "stub.h"
+#include "pad.h"
 
 #define STUB __attribute__((noinline, used, section(".text.gastub")))
 #define INLINE __attribute__((always_inline)) inline
@@ -271,7 +272,8 @@ static INLINE int gravity_angle(const ga_args_t *a, const float gn[3],
  * rotation with a short running average so fine aim is steady without
  * blunting a flick. Applied to the rotations rather than to any one output,
  * so it behaves the same however they are routed. */
-static INLINE void steady(ga_args_t *a, float rate[GA_SRC_COUNT])
+static INLINE void steady(ga_args_t *a, float rate[GA_SRC_COUNT],
+                          float tighten, float smooth_rate)
 {
     float mag = a->k.zero;
 
@@ -279,8 +281,8 @@ static INLINE void steady(ga_args_t *a, float rate[GA_SRC_COUNT])
         mag = mag + rate[i] * rate[i];
     mag = __builtin_sqrtf(mag);
 
-    if (a->tighten > a->k.eps && mag < a->tighten && mag > a->k.zero) {
-        float scale = mag / a->tighten;
+    if (tighten > a->k.eps && mag < tighten && mag > a->k.zero) {
+        float scale = mag / tighten;
         for (int i = 0; i < GA_SRC_COUNT; i++)
             rate[i] = rate[i] * scale;
     }
@@ -290,12 +292,12 @@ static INLINE void steady(ga_args_t *a, float rate[GA_SRC_COUNT])
         a->ring[slot][i] = rate[i];
     a->ring_i = a->ring_i + 1;
 
-    if (a->smooth_rate <= a->k.eps)
+    if (smooth_rate <= a->k.eps)
         return;
 
     /* Fully smoothed at half the threshold, fully direct at the threshold. */
-    float half = a->smooth_rate * a->k.half;
-    float direct = fclamp(a, (mag - half) / (a->smooth_rate - half),
+    float half = smooth_rate * a->k.half;
+    float direct = fclamp(a, (mag - half) / (smooth_rate - half),
                           a->k.zero, a->k.one);
 
     for (int i = 0; i < GA_SRC_COUNT; i++) {
@@ -554,6 +556,101 @@ static INLINE int play_buzz(ga_args_t *a, int32_t handle, uint64_t ts,
     return 1;
 }
 
+/* Runs a measurement of the game's camera in place of the transform. See
+ * GA_MEASURE_* in stub.h for what each kind does and why it is shaped so.
+ *
+ * Only the right stick's horizontal axis is driven, and only while running;
+ * armed or done, the sticks pass through as the hands push them. Cross is
+ * hidden from the game throughout, since it is the button being used. */
+static INLINE void measure(ga_args_t *a, uint8_t *data, uint64_t ts)
+{
+    uint32_t buttons = load_u32(data + GA_OFF_BUTTONS);
+    uint32_t cross = buttons & GA_BTN_CROSS;
+
+    if (a->measure_seen != a->measure_seq) {
+        a->measure_seen = a->measure_seq;
+        a->measure_state = GA_MSTATE_ARMED;
+        a->measure_marks = 0u;
+        a->measure_count = 0u;
+        /* A Cross already held when it was armed is not a press. */
+        a->cross_was = cross;
+    }
+
+    int press = cross && !a->cross_was;
+    a->cross_was = cross;
+
+    buttons = buttons & ~GA_BTN_CROSS;
+    __builtin_memcpy(data + GA_OFF_BUTTONS, &buttons, sizeof(buttons));
+
+    if (a->measure_state == GA_MSTATE_ARMED) {
+        if (press) {
+            a->measure_state = GA_MSTATE_RUNNING;
+            a->measure_start = ts;
+        }
+        return;
+    }
+    if (a->measure_state != GA_MSTATE_RUNNING)
+        return;
+
+    uint64_t ran = ts > a->measure_start ? ts - a->measure_start : 0u;
+    if (ran > GA_MEASURE_RUN_MAX_US) {
+        a->measure_state = GA_MSTATE_DONE;
+        return;
+    }
+
+    int over;
+    if (a->measure_kind == GA_MEASURE_RAMP) {
+        uint32_t counts = (uint32_t)(ran / GA_RAMP_US_PER_COUNT);
+        if (press) {
+            a->measure_count = counts;
+            a->measure_state = GA_MSTATE_DONE;
+            return;
+        }
+        if (counts > 127u) {
+            a->measure_count = 0u;            /* never seen to move */
+            a->measure_state = GA_MSTATE_DONE;
+            return;
+        }
+        a->measure_count = counts;
+        over = (int)counts;
+    } else {
+        if (press && a->measure_marks < GA_MEASURE_MARKS) {
+            a->measure_t[a->measure_marks] = ts;
+            a->measure_marks = a->measure_marks + 1u;
+            if (a->measure_marks >= GA_MEASURE_MARKS) {
+                a->measure_state = GA_MSTATE_DONE;
+                return;
+            }
+        }
+        float d = fclamp(a, a->measure_defl, a->k.zero, a->k.one);
+        over = (int)(d * a->k.counts);
+    }
+
+    data[GA_OFF_RX] = to_axis(128 + over);
+    data[GA_OFF_RY] = 128;
+    a->out_rx = data[GA_OFF_RX];
+    a->out_ry = data[GA_OFF_RY];
+}
+
+/* Whether the aim should be held steadier because a shot is being fired, and
+ * for how long after. Tracked whether or not the gyro is engaged, so a shot
+ * fired just before aiming still counts. */
+static INLINE int firing(ga_args_t *a, const uint8_t *data, uint64_t ts)
+{
+    if (a->fire_filter == GA_FIRE_OFF) {
+        a->fire_active = 0u;
+        return 0;
+    }
+    uint8_t t = a->fire_filter == GA_FIRE_L2 ? data[GA_OFF_L2]
+                                             : data[GA_OFF_R2];
+    int held = (uint32_t)t >= a->fire_threshold;
+    if (held)
+        a->fire_until = ts + (uint64_t)a->fire_hold_ms * 1000u;
+    int on = held || (a->fire_until && ts < a->fire_until);
+    a->fire_active = on ? 1u : 0u;
+    return on;
+}
+
 static INLINE void transform(ga_args_t *a, uint8_t *data, int32_t handle)
 {
     uint32_t age = __atomic_add_fetch(&a->age, 1u, __ATOMIC_RELAXED);
@@ -605,6 +702,20 @@ static INLINE void transform(ga_args_t *a, uint8_t *data, int32_t handle)
             a->buzz_next = ts;
         }
     }
+
+    /* A measurement owns the right stick while it runs; the gyro would only
+     * spoil it. Leaving was_active clear means aiming afterwards engages
+     * afresh, with rest taken then. */
+    if (live && a->measure_kind != GA_MEASURE_NONE) {
+        measure(a, data, ts);
+        a->active = 0;
+        a->was_active = 0u;
+        a->last_ts = ts;
+        __atomic_add_fetch(&a->sample_seq, 1u, __ATOMIC_RELAXED);
+        return;
+    }
+
+    int steadier = firing(a, data, ts);
 
     /* Taking rest from the moment the condition engages means pressing the
      * trigger says "straight ahead is here", and nothing has time to drift.
@@ -755,8 +866,14 @@ static INLINE void transform(ga_args_t *a, uint8_t *data, int32_t handle)
     for (int i = 0; i < GA_SRC_COUNT; i++)
         a->held[i] = a->angle[i];
 
-    if (fresh)
-        steady(a, rate);
+    /* Firing raises both thresholds, never lowers them. */
+    if (fresh) {
+        steady(a, rate,
+               steadier && a->fire_tighten > a->tighten ? a->fire_tighten
+                                                         : a->tighten,
+               steadier && a->fire_smooth > a->smooth_rate ? a->fire_smooth
+                                                           : a->smooth_rate);
+    }
 
     float accel = accel_factor(a, rate);
     float busiest = a->k.zero;

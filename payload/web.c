@@ -92,9 +92,18 @@ static int state_json(ga_web_state_t *st, char *out, size_t n)
     w = snprintf(out, n, "{\"config\":%s,\"status\":\"%s\",\"title\":\"%s\","
                  "\"path\":\"%s\",\"version\":\"%s\",\"build\":\"%s\","
                  "\"kstuff\":%d,\"mode\":%d,"
+                 "\"measure\":{\"what\":%d,\"state\":%d,\"marks\":%d,"
+                 "\"count\":%d,\"turn\":%.1f,\"partial\":%.1f,"
+                 "\"deadzone\":%.3f,\"power\":%.2f,\"defl\":%.2f,"
+                 "\"msg\":\"%s\"},"
                  "\"attached\":%d,\"live\":",
                  cfg, st->status, st->title, st->path, GA_VERSION, GA_BUILD,
-                 st->kstuff ? 1 : 0, st->mode, st->attached ? 1 : 0);
+                 st->kstuff ? 1 : 0, st->mode,
+                 st->m_what, st->m_state, st->m_marks, st->m_count,
+                 (double)st->res_turn, (double)st->res_partial,
+                 (double)st->res_deadzone, (double)st->res_power,
+                 (double)GA_PARTIAL_DEFL, st->m_msg,
+                 st->attached ? 1 : 0);
     if (!st->have_live || !st->attached) {
         w += snprintf(out + w, n - (size_t)w, "null}");
         return w;
@@ -110,7 +119,7 @@ static int state_json(ga_web_state_t *st, char *out, size_t n)
                   "\"l2\":%u,\"r2\":%u,\"buttons\":%u,"
                   "\"held\":[%.1f,%.1f,%.1f],"
                   "\"hold_abs\":[%u,%u,%u],"
-                  "\"cal_count\":%u,\"cal_active\":%u,\"rumble_level\":%u,"
+                  "\"fire\":%u,\"cal_count\":%u,\"cal_active\":%u,\"rumble_level\":%u,"
                   "\"calls\":%llu,\"applied\":%llu}}",
                   l->active, l->saturated,
                   (double)l->rate[GA_SRC_YAW], (double)l->rate[GA_SRC_PITCH],
@@ -125,7 +134,7 @@ static int state_json(ga_web_state_t *st, char *out, size_t n)
                   (double)l->held[GA_SRC_ROLL],
                   l->hold_abs[GA_SRC_YAW], l->hold_abs[GA_SRC_PITCH],
                   l->hold_abs[GA_SRC_ROLL],
-                  l->cal_count, l->cal_was_active, l->rumble_last_level,
+                  l->fire_active, l->cal_count, l->cal_was_active, l->rumble_last_level,
                   (unsigned long long)l->calls,
                   (unsigned long long)l->applied);
     return w;
@@ -176,7 +185,8 @@ static void serve(int fd, ga_web_state_t *st)
         !strcmp(path, "/api/save") || !strcmp(path, "/api/reload") ||
         !strcmp(path, "/api/defaults") ||
         !strcmp(path, "/api/quit") || !strcmp(path, "/api/uninstall") ||
-        !strcmp(path, "/api/rest") || !strcmp(path, "/api/mode")) {
+        !strcmp(path, "/api/rest") || !strcmp(path, "/api/mode") ||
+        !strcmp(path, "/api/measure")) {
         char *body = malloc(RESP_MAX);
         if (!body) {
             reply(fd, 404, "text/plain", "", 0);
@@ -193,6 +203,12 @@ static void serve(int fd, ga_web_state_t *st)
             st->defaults_request = 1;
         else if (!strcmp(path, "/api/rest"))
             st->rest_request = 1;
+        else if (!strcmp(path, "/api/measure") && query &&
+                 !strncmp(query, "what=", 5)) {
+            int what = atoi(query + 5);
+            if (what > GA_ASK_NONE && what <= GA_ASK_CANCEL)
+                st->measure_request = what;
+        }
         else if (!strcmp(path, "/api/mode") && query &&
                  !strncmp(query, "n=", 2)) {
             int want = atoi(query + 2);

@@ -91,6 +91,44 @@ enum {
 #define GA_GESTURE_HOLD_US  500000u
 #define GA_BUZZ_HALF_US     90000u
 
+/* Which trigger fires, for steadying the aim while it is held. */
+enum {
+    GA_FIRE_OFF = 0,
+    GA_FIRE_R2,
+    GA_FIRE_L2,
+};
+
+/* Measuring the game's camera.
+ *
+ * SPIN pushes the right stick over by measure_defl and holds it there. The
+ * first press of Cross starts it; every later press marks the moment a chosen
+ * landmark passes the crosshair again. The time between the first mark and
+ * the last, over the laps between them, is the turn rate. Both ends of that
+ * interval carry the same reaction time, so it cancels, and the camera's own
+ * acceleration is over before the first mark.
+ *
+ * RAMP pushes the right stick over one count at a time, from centre. Cross
+ * starts it, and the next press says the camera has begun to move. That count
+ * is the game's deadzone.
+ *
+ * Cross is hidden from the game the whole time a measurement is armed, so
+ * pressing it does not jump. */
+enum {
+    GA_MEASURE_NONE = 0,
+    GA_MEASURE_SPIN,
+    GA_MEASURE_RAMP,
+};
+
+enum {
+    GA_MSTATE_ARMED = 0,    /* waiting for the first press */
+    GA_MSTATE_RUNNING,
+    GA_MSTATE_DONE,
+};
+
+#define GA_MEASURE_MARKS      6u
+#define GA_RAMP_US_PER_COUNT  150000u     /* 19 s from centre to the edge */
+#define GA_MEASURE_RUN_MAX_US 40000000u   /* give up on a run after 40 s */
+
 /* Reads without a settings refresh before the stub stops touching the data.
  * If the service dies the game goes back to normal input rather than freezing
  * mid-turn. */
@@ -238,6 +276,24 @@ typedef struct {
     volatile uint32_t mode_gesture;      /* 1 to watch for two-finger touches */
     volatile uint32_t mode_buzz;         /* pulse the motors on a change */
 
+    /* Steadier while firing. A shot shakes the pad, through the trigger's
+     * own resistance and the haptics, and the gyro reads that shake as aim.
+     * While the fire trigger is down, and for a moment after, tightening and
+     * smoothing are raised to these, never lowered. */
+    volatile uint32_t fire_filter;       /* GA_FIRE_* */
+    volatile uint32_t fire_threshold;    /* trigger counts, 1-255 */
+    volatile uint32_t fire_hold_ms;      /* kept on this long after */
+    volatile float    fire_tighten;      /* deg/s */
+    volatile float    fire_smooth;       /* deg/s */
+
+    /* Measuring the game's own camera, from the pad, so the numbers the whole
+     * transform depends on are measured rather than guessed. The service arms
+     * a measurement by setting the kind and bumping the sequence; the stub
+     * runs it and reports in the measure_* fields below. */
+    volatile uint32_t measure_kind;      /* GA_MEASURE_* */
+    volatile uint32_t measure_seq;
+    volatile float    measure_defl;      /* SPIN: how far to push, 0-1 */
+
     /* Rumble that rises with turn rate, so the gyro can be felt working. */
     volatile uint32_t rumble;
     volatile float    rumble_scale;
@@ -319,6 +375,19 @@ typedef struct {
     volatile uint32_t mode_seen;
     volatile uint32_t buzz_left;         /* half pulses still to play */
     volatile uint64_t buzz_next;         /* when the next half pulse is due */
+
+    /* ---- firing: stub owns ---- */
+    volatile uint64_t fire_until;        /* steadier until this timestamp */
+    volatile uint32_t fire_active;       /* for the page */
+
+    /* ---- measuring: stub writes, service reads ---- */
+    volatile uint32_t measure_seen;      /* the sequence these results are for */
+    volatile uint32_t measure_state;     /* GA_MSTATE_* */
+    volatile uint32_t measure_marks;     /* presses recorded */
+    volatile uint32_t measure_count;     /* RAMP: stick counts now / at the mark */
+    volatile uint32_t cross_was;         /* for catching a press */
+    volatile uint64_t measure_start;
+    volatile uint64_t measure_t[GA_MEASURE_MARKS];
 
     /* ---- telemetry: stub writes, service reads ---- */
     volatile uint64_t calls;
@@ -434,6 +503,15 @@ GA_STUB_OWNED(touch_since);
 GA_STUB_OWNED(mode_seen);
 GA_STUB_OWNED(buzz_left);
 GA_STUB_OWNED(buzz_next);
+GA_STUB_OWNED(fire_until);
+GA_STUB_OWNED(fire_active);
+GA_STUB_OWNED(measure_seen);
+GA_STUB_OWNED(measure_state);
+GA_STUB_OWNED(measure_marks);
+GA_STUB_OWNED(measure_count);
+GA_STUB_OWNED(cross_was);
+GA_STUB_OWNED(measure_start);
+GA_STUB_OWNED(measure_t);
 
 #undef GA_STUB_OWNED
 
