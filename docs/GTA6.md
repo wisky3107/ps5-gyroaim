@@ -94,21 +94,52 @@ Hai file chế độ 2 và 3 chỉ ghi phần khác với chế độ 1. Vì v�
 
 ## Cài đặt trong game (quan trọng không kém)
 
-Tên các mục dưới đây lấy từ hướng dẫn của cộng đồng và chưa được kiểm chứng
-trên máy thật. Menu thực tế có thể khác một chút.
+Tên các mục dưới đây lấy từ hướng dẫn của cộng đồng (gta6data, retrobroker)
+và chưa được kiểm chứng trên máy thật. Menu thực tế có thể khác một chút.
+**Chỉnh xong những mục này rồi mới đo camera.** Bất cứ khi nào đổi một mục có
+dấu ⟳, đo lại mục tương ứng.
 
-- **Settings → Controller → Deadzone (Right Stick)**: kéo về thấp nhất. Mặc
-  định là 4. Nếu camera tự trôi khi buông tay thì tăng lên một nấc.
-- **Deadzone (Left Stick)**: kéo về thấp nhất để lái bằng gyro chính xác hơn.
-- **Aim Acceleration** và **Look Acceleration**: đặt 0 hoặc tắt.
-- **Aim Response Curve**: chọn kiểu tuyến tính nhất nếu có. Nếu vẫn dùng
-  "Standard", tăng `Response curve` (`game_power`) trong portal lên khoảng 1.6
-  rồi tinh chỉnh.
-- **Aim Sensitivity**: đặt cao để tốc độ quay tối đa của game không giới hạn
-  gyro.
-- **Targeting**: nên dùng Free Aim, hoặc Partial với aim assist yếu. Kiểu khoá
-  mục tiêu sẽ giật camera ngược lại gyro. Jibb Smart khuyên tắt aim assist khi
-  dùng gyro.
+**Settings → Controller**
+
+| Mục | Nên đặt | Lý do |
+| --- | --- | --- |
+| Deadzone (Right Stick) ⟳ | Thấp nhất. Tăng một nấc nếu camera tự trôi | Deadzone càng nhỏ, chuyển động tay nhỏ càng không bị nuốt. Đo lại **Deadzone** sau khi đổi |
+| Deadzone (Left Stick) | **Bằng đúng** số của stick phải | Chế độ xe dùng chung số deadzone đo được trên stick phải |
+| Aim Acceleration ⟳ | 0 hoặc tắt | Gia tốc của game chồng lên gia tốc của gyro, và làm sai phép đo Turn rate |
+| Look Acceleration | 0 hoặc tắt | Camera khi không ngắm do stick thật điều khiển; tắt cho dễ đoán |
+| Aim Response Curve ⟳ | Kiểu tuyến tính nhất | Gyro được bù chính xác hơn khi đường cong gần thẳng. Đo lại **Curve** sau khi đổi |
+| Aim Sensitivity (ngang, dọc) ⟳ | Cao, đặt hai trục bằng nhau | Tốc độ quay tối đa của game là trần của gyro, trần càng cao càng xoay được nhanh. Đo lại **Turn rate** sau khi đổi |
+| Look Sensitivity | Tuỳ thích | Không ảnh hưởng gyro |
+
+**Settings → Controller → DualSense**
+
+| Mục | Nên đặt | Lý do |
+| --- | --- | --- |
+| Adaptive Triggers Vibration | Tắt | Đây là nguồn rung chính truyền vào gyro mỗi phát bắn |
+| Adaptive Triggers Resistance | Thấp hoặc tắt | Cò nặng làm tay giật khi bóp |
+| Vibration & Haptics Strength | Khoảng 50% | Giảm rung truyền vào gyro mà vẫn còn cảm giác |
+
+Phần "Steadier while firing" vẫn lọc được nếu bạn giữ rung, nhưng giảm rung từ
+gốc thì có thể hạ ngưỡng lọc xuống. Ví dụ "Ignore below, firing" còn 10 sẽ giúp
+ghìm súng nhạy hơn.
+
+**Settings → Gameplay → Combat**
+
+| Mục | Nên đặt | Lý do |
+| --- | --- | --- |
+| Targeting | Free Aim, hoặc Partial | Kiểu khoá mục tiêu giật camera ngược lại tay. Jibb Smart khuyên tắt aim assist khi dùng gyro |
+| Aim Assist Strength | Thấp | Như trên |
+| Drive-By Assist | Tuỳ thích | Chế độ xe không dùng gyro cho camera |
+
+**Settings → Camera → Comfort**
+
+| Mục | Nên đặt | Lý do |
+| --- | --- | --- |
+| Weapon Sway | Tắt | Tâm tự lắc độc lập với tay thì gyro không bù được |
+| Camera Shake, Camera Bob | Tắt hoặc thấp | Như trên |
+
+Không cần đổi nút nào: L2 để ngắm, R2 để bắn, Cross vẫn là nhảy (game chỉ mất
+Cross trong lúc đang đo), và touchpad vẫn mở bản đồ.
 
 ## Đo camera của game (mục "Measure the game's camera" trên portal)
 
