@@ -205,6 +205,22 @@ cái đang đặt trên một stick thì stick đó đi thẳng vào game và gy
 Fortnite và Overwatch có tuỳ chọn tương tự. Mặc định tắt, nghĩa là gyro và stick
 cộng vào nhau.
 
+## Chờ game khởi động xong (`attach_wait`)
+
+Trên firmware 7.40 với kstuff-ng, GTA VI chạy nhờ backport. Nếu gyroaim chạm
+vào game trong vài giây đầu, game crash với SIGSEGV (page fault khi ghi lên
+stack của `eboot.bin`). Sau đó game cứ crash mãi, kể cả khi đã tắt gyroaim,
+cho đến khi khởi động lại máy. Nếu gắn vào lúc game đã nạp xong thì chạy bình
+thường.
+
+Vì vậy preset đặt `attach_wait=30`: sau khi mở GTA, gyroaim đợi 30 giây rồi mới
+gắn vào. Gyro không chạy ở màn hình mở đầu, bù lại game không bị crash. Chỉnh
+ở mục "Starting" > "Wait after launch" trên portal; thay đổi có hiệu lực từ lần
+mở game sau. Nếu service được bật khi game đã chạy sẵn (ví dụ gửi qua elfldr)
+thì gyroaim gắn vào ngay, không đợi.
+
+Nếu đã lỡ crash một lần, hãy khởi động lại máy trước khi thử lại.
+
 ## Cảnh báo
 
 - Công cụ này ghi vào bộ nhớ của game đang chạy, nên hãy **lưu game trước khi

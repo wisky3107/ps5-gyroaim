@@ -248,6 +248,8 @@ var SPEC=[
 ['modes','Modes','sel',[[1,'One'],[2,'Two: on foot, vehicle'],[3,'Three: on foot, vehicle, flying']]],
 ['mode_gesture','Switch with two fingers','bool','Two fingers resting on the touchpad, not pressing it. The game is not shown that touch.'],
 ['mode_buzz','Pulse on a change','bool','One pulse per mode number. Needs legacy motor emulation, which can change how the game’s own haptics feel.']]],
+['Starting',0,[
+['attach_wait','Wait after launch','num',0,300,1,'Seconds before the game is touched at all. Some games crash if reached into while they start. Takes effect at the next launch.']]],
 ['Axes',0,[
 ['space','Gyro space','sel',[[0,'As held'],[1,'Level with the world']]],
 ['axis_yaw','Yaw from','sel',[[0,'Gyro X'],[1,'Gyro Y'],[2,'Gyro Z']]],

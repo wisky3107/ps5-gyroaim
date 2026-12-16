@@ -13,6 +13,11 @@ modes=3
 mode_gesture=1
 mode_buzz=0
 
+# GTA VI, backported to an older firmware, crashes if reached into in its
+# first seconds, and then keeps crashing until the console restarts. Attached
+# once it is in the game, it runs fine. Give it this long after launch.
+attach_wait=30
+
 activation=2
 trigger_right=0
 trigger_threshold=40

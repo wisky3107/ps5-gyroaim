@@ -406,6 +406,7 @@ static void save_settings(ga_web_state_t *web, ga_modes_t *m)
     m->base.modes = web->cfg.modes;
     m->base.mode_gesture = web->cfg.mode_gesture;
     m->base.mode_buzz = web->cfg.mode_buzz;
+    m->base.attach_wait = web->cfg.attach_wait;
     for (int i = 0; i < 3; i++)
         m->base.bias[i] = web->cfg.bias[i];
     ga_config_save(&m->base, m->base_path);
@@ -748,14 +749,25 @@ int main(void)
             web.m_msg[0] = '\0';
             web.res_turn = web.res_partial = 0.0f;
             web.res_deadzone = web.res_power = 0.0f;
+            /* A game found running as the service starts is past its launch
+             * already; only one seen starting is given time to settle. */
+            int wait_s = ms < 2000 ? 0 : web.cfg.attach_wait;
             pthread_mutex_unlock(&web.lock);
 
-            publish_status(&web, 0, title, "attaching", NULL, 0);
             attached = 0;
             attach_state = 0;
             game_since = ms;
-            next_attach = ms;
-            next_deep = ms;
+            next_attach = ms + (int64_t)wait_s * 1000;
+            next_deep = next_attach;
+            if (wait_s > 0) {
+                ga_log("%s: leaving it alone for %d s while it starts",
+                       title, wait_s);
+                publish_status(&web, 0, title,
+                               "waiting for the game to finish starting",
+                               NULL, 0);
+            } else {
+                publish_status(&web, 0, title, "attaching", NULL, 0);
+            }
             memset(&cursor, 0, sizeof(cursor));
         } else if (n == 0 && game != -1) {
             ga_log("game stopped: %s, pid %d", title, (int)game);

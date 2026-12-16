@@ -200,6 +200,7 @@ int main(void)
         /* Learned while driving: belongs to the pad, so not to this file. */
         drive.bias[1] = 0.004f;
         drive.modes = 3;
+        drive.attach_wait = 30;
         ga_config_mode_path(GA_DIR "/PPSA00003.txt", 1, mpath, sizeof(mpath));
         ga_config_save_diff(&drive, &base, mpath);
 
@@ -218,6 +219,8 @@ int main(void)
               strstr(text, "bias") == NULL, 0, 0);
         check("nor how many modes there are",
               strstr(text, "modes=") == NULL, 0, 0);
+        check("nor how long the game is left to start",
+              strstr(text, "attach_wait") == NULL, 0, 0);
 
         /* Read back the way the service does it. */
         ga_config_for_title(&back, "PPSA00003", path, sizeof(path));
@@ -312,6 +315,8 @@ int main(void)
               foot.route[GA_SRC_YAW][GA_OUT_RIGHT_X] == -1 &&
               foot.route[GA_SRC_PITCH][GA_OUT_RIGHT_Y] == 1, 1, 1);
         check("with three modes", foot.modes == 3, foot.modes, 3);
+        check("left alone for its first 30 s", foot.attach_wait == 30,
+              foot.attach_wait, 30);
         check("looking around at half strength outside aiming",
               fabsf(foot.look_scale - 0.5f) < 0.01f, foot.look_scale, 0.5);
         check("and steadier while R2 fires", foot.fire_filter == GA_FIRE_R2,

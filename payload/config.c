@@ -80,6 +80,8 @@ void ga_config_defaults(ga_config_t *c)
     /* Off, because pulsing the motors needs legacy motor emulation, which can
      * change how the game's own haptics feel until it sets them again. */
     c->mode_buzz = 0;
+    /* Straight away, as before, unless a game is known to need the wait. */
+    c->attach_wait = 0;
 
     /* Off by default, since which trigger fires is the game's choice. When
      * on, about a third of a second after the last shot, and thresholds a
@@ -161,6 +163,7 @@ void ga_config_clamp(ga_config_t *c)
     c->modes = clampi(c->modes, 1, GA_MODE_MAX);
     c->mode_gesture = c->mode_gesture ? 1 : 0;
     c->mode_buzz = c->mode_buzz ? 1 : 0;
+    c->attach_wait = clampi(c->attach_wait, 0, 300);
     c->look_scale = clampf(c->look_scale, 0.0f, 1.0f);
     c->look_pitch = c->look_pitch ? 1 : 0;
     c->fire_filter = clampi(c->fire_filter, GA_FIRE_OFF, GA_FIRE_L2);
@@ -514,6 +517,7 @@ void ga_config_title_path(const char *title, char *out, size_t n)
     I("modes", modes)                                    \
     I("mode_gesture", mode_gesture)                      \
     I("mode_buzz", mode_buzz)                            \
+    I("attach_wait", attach_wait)                        \
     F("look_scale", look_scale)                          \
     I("look_pitch", look_pitch)                          \
     I("fire_filter", fire_filter)                        \
@@ -740,7 +744,7 @@ int ga_config_load_mode(ga_config_t *c, const char *base, int mode)
 static int game_wide(const char *key)
 {
     return !strcmp(key, "modes") || !strcmp(key, "mode_gesture") ||
-           !strcmp(key, "mode_buzz");
+           !strcmp(key, "mode_buzz") || !strcmp(key, "attach_wait");
 }
 
 int ga_config_save_diff(const ga_config_t *c, const ga_config_t *base,

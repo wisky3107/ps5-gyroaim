@@ -94,6 +94,12 @@ typedef struct {
     int   mode_gesture;
     int   mode_buzz;
 
+    /* Seconds from a game's launch before it is touched at all. Some titles,
+     * GTA VI backported to an older firmware among them, crash when their
+     * memory is reached into while they are still starting, and the console
+     * then needs a restart before they run again. Game-wide, as above. */
+    int   attach_wait;
+
     /* Gyro outside the condition, at this fraction of the strength. 0 off. */
     float look_scale;
     int   look_pitch;          /* tilting takes part in it too */
