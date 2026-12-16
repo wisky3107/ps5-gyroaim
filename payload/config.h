@@ -84,6 +84,15 @@ typedef struct {
     /* the physical stick */
     int   merge_stick;
     int   stick_deadzone;      /* counts from centre before it counts as used */
+    int   stick_pauses;        /* a stick in use drops the gyro on that stick */
+
+    /* Modes: how many the two-finger gesture moves between (1 turns the idea
+     * off), whether the gesture is watched for, and whether a change is
+     * confirmed with a pulse. These belong to the game rather than to any one
+     * mode, so they are always kept in the base settings. */
+    int   modes;
+    int   mode_gesture;
+    int   mode_buzz;
 
     /* drift */
     int   calibrate;           /* learn the resting offset automatically */
@@ -121,6 +130,31 @@ void ga_args_init_consts(ga_args_t *a);
 int ga_config_set(ga_config_t *c, const char *key, const char *value);
 
 int ga_config_json(const ga_config_t *c, char *out, size_t n);
+
+/* ---- modes -------------------------------------------------------------- *
+ *
+ * Mode 0 lives in the ordinary file, the general settings or a game's
+ * profile. Mode k beside it, with ".m<k>" before the extension, holding only
+ * what differs from mode 0. So a vehicle mode says "steer with the left
+ * stick, always on" and inherits the drift offset, the camera numbers and
+ * everything else, and a change to those on foot reaches every mode. */
+
+/* The file mode `mode` is kept in, given the file mode 0 is kept in. */
+void ga_config_mode_path(const char *base, int mode, char *out, size_t n);
+
+/* Lays mode `mode`'s file over `c`, which should hold mode 0. Returns 1 if
+ * that mode has a file, 0 if not. */
+int ga_config_load_mode(ga_config_t *c, const char *base, int mode);
+
+/* Writes only the keys where `c` differs from `base`, leaving out the ones
+ * that belong to the game as a whole: the drift offset and the mode keys. */
+int ga_config_save_diff(const ga_config_t *c, const ga_config_t *base,
+                        const char *path);
+
+/* Which mode a gesture leads to. A tap goes between on foot and the first
+ * vehicle mode, and back to on foot from anywhere else; a hold goes to the
+ * third mode and back. With fewer modes a hold acts as a tap. */
+int ga_mode_after_gesture(int mode, int modes, int kind);
 
 /* Takes the service off the console: the copy pldmgr starts at boot, its line
  * in pldmgr's list, and optionally everything under GA_DIR. The running

@@ -1,0 +1,23 @@
+# GyroAim profile for Grand Theft Auto VI - mode 3, flying.
+#
+# Only what differs from mode 1 (gta6.txt). Planes and helicopters bank and
+# pitch on the left stick, so leaning banks and tilting pitches: nose up on the
+# pad pulls back on the stick, nose down pushes it forward. Both are held
+# angles from rest, measured against gravity so they cannot creep.
+#
+# Reached by keeping two fingers on the touchpad for half a second.
+
+activation=0
+route_yaw_rx=0
+route_pitch_ry=0
+route_roll_lx=-1
+route_pitch_ly=-1
+read_roll=1
+read_pitch=1
+
+full_angle_roll=40.0000
+full_angle_pitch=35.0000
+hold_band=0.0600
+hold_correct=4.0000
+recentre=0.0000
+rest_on_activate=1

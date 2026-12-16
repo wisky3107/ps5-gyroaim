@@ -30,6 +30,18 @@ static int32_t fake_read_state(int32_t handle, uint8_t *data)
     return 0;
 }
 
+/* Stands in for scePadSetVibration, counting the times the motors start. */
+static int g_vib_count, g_vib_on, g_vib_last;
+static int32_t fake_vibration(int32_t handle, const uint8_t *motors)
+{
+    (void)handle;
+    g_vib_count++;
+    if (motors[0] && !g_vib_last)
+        g_vib_on++;
+    g_vib_last = motors[0];
+    return 0;
+}
+
 static void set_float(unsigned off, float v)
 {
     memcpy(g_sample + off, &v, sizeof(v));
@@ -678,6 +690,168 @@ int main(void)
     prepare(&a, &c);
     run(&a, &x, &y);
     check("untouched while parked", y == 200 && x == 128, y, 200);
+
+    printf("two fingers on the touchpad are a gesture, not a touch\n");
+    {
+        uint8_t buf[GA_PAD_SIZE];
+        int seen_by_game = 0;
+
+        ga_config_defaults(&c);
+        c.modes = 3;
+        c.calibrate = 0;
+        ga_config_clamp(&c);
+        sample_reset();
+        prepare(&a, &c);
+        g_when = 1000000;
+
+        /* Two fingers for a tenth of a second, then one is lifted a frame
+         * before the other, as hands do. */
+        for (int tick = 0; tick < 16; tick++) {
+            g_sample[GA_OFF_FINGERS] = tick < 12 ? 2 : (tick < 14 ? 1 : 0);
+            a.age = 0;
+            sample_timestamp(g_when);
+            g_when += 8000;
+            memset(buf, 0, sizeof(buf));
+            ga_stub_read_state(1, buf, &a);
+            if (buf[GA_OFF_FINGERS])
+                seen_by_game++;
+        }
+        check("a short touch is one gesture", a.gesture_seq == 1,
+              a.gesture_seq, 1);
+        check("and it is a tap", a.gesture_kind == GA_GESTURE_TAP,
+              a.gesture_kind, GA_GESTURE_TAP);
+        check("the game never sees a finger, even the straggler",
+              seen_by_game == 0, seen_by_game, 0);
+
+        /* Held past half a second: reported while still down, and letting go
+         * afterwards does not add a tap. */
+        uint32_t before = a.gesture_seq;
+        uint32_t kind_while_held = 0;
+        for (int tick = 0; tick < 100; tick++) {
+            g_sample[GA_OFF_FINGERS] = tick < 90 ? 2 : 0;
+            a.age = 0;
+            sample_timestamp(g_when);
+            g_when += 8000;
+            memset(buf, 0, sizeof(buf));
+            ga_stub_read_state(1, buf, &a);
+            if (tick == 80)
+                kind_while_held = a.gesture_kind;
+        }
+        check("a long touch is one gesture", a.gesture_seq == before + 1,
+              a.gesture_seq - before, 1);
+        check("reported as a hold before it is let go",
+              kind_while_held == GA_GESTURE_HOLD, kind_while_held,
+              GA_GESTURE_HOLD);
+
+        /* One finger is the game's business and passes straight through. */
+        before = a.gesture_seq;
+        g_sample[GA_OFF_FINGERS] = 1;
+        a.age = 0;
+        sample_timestamp(g_when);
+        g_when += 8000;
+        memset(buf, 0, sizeof(buf));
+        ga_stub_read_state(1, buf, &a);
+        check("one finger reaches the game", buf[GA_OFF_FINGERS] == 1,
+              buf[GA_OFF_FINGERS], 1);
+        check("and is no gesture", a.gesture_seq == before,
+              a.gesture_seq - before, 0);
+        g_sample[GA_OFF_FINGERS] = 0;
+
+        /* With one mode there is nowhere to go, so the touch is left alone. */
+        c.modes = 1;
+        ga_config_clamp(&c);
+        prepare(&a, &c);
+        g_sample[GA_OFF_FINGERS] = 2;
+        a.age = 0;
+        sample_timestamp(g_when);
+        g_when += 8000;
+        memset(buf, 0, sizeof(buf));
+        ga_stub_read_state(1, buf, &a);
+        check("with one mode two fingers reach the game",
+              buf[GA_OFF_FINGERS] == 2, buf[GA_OFF_FINGERS], 2);
+        g_sample[GA_OFF_FINGERS] = 0;
+    }
+
+    printf("a new mode takes rest afresh\n");
+    {
+        uint8_t out[GA_PAD_SIZE];
+
+        ga_config_defaults(&c);
+        c.activation = GA_ACT_ALWAYS;
+        c.calibrate = 0;
+        memset(c.route, 0, sizeof(c.route));
+        c.route[GA_SRC_ROLL][GA_OUT_LEFT_X] = 1;
+        c.read_mode[GA_SRC_ROLL] = GA_READ_HOLD;
+        c.full_angle[GA_SRC_ROLL] = 40.0f;
+        ga_config_clamp(&c);
+        sample_reset();
+        set_pose(2, 0.0f);
+        prepare(&a, &c);
+        g_when = 1000000;
+
+        rest_at(&a, 2, 0.0f, 100, out);
+        sweep(&a, 2, 0.0f, 20.0f, 300, out);
+        rest_at(&a, 2, 20.0f, 300, out);
+        float leaning = a.angle[GA_SRC_ROLL];
+        check("leaning twenty degrees is held", fabsf(leaning) > 15.0f,
+              leaning, 20.0);
+
+        /* The service publishes a different mode with the pad still over. */
+        a.mode = 1;
+        rest_at(&a, 2, 20.0f, 200, out);
+        check("after the change, where the pad is now is rest",
+              fabsf(a.angle[GA_SRC_ROLL]) < 2.0f, a.angle[GA_SRC_ROLL], 0.0);
+        check("so the control lets go",
+              abs((int)out[GA_OFF_LX] - 128) < 4, out[GA_OFF_LX], 128);
+    }
+
+    printf("a mode change is confirmed with one pulse per mode number\n");
+    {
+        uint8_t buf[GA_PAD_SIZE];
+
+        ga_config_defaults(&c);
+        c.modes = 3;
+        c.mode_buzz = 1;
+        c.calibrate = 0;
+        ga_config_clamp(&c);
+        sample_reset();
+        prepare(&a, &c);
+        a.orig[GA_FN_SET_VIBRATION] = (uint64_t)(uintptr_t)fake_vibration;
+        g_vib_count = 0;
+        g_vib_on = 0;
+        g_when = 1000000;
+
+        a.mode = 2;                     /* flying: three pulses */
+        for (int tick = 0; tick < 150; tick++) {
+            a.age = 0;
+            sample_timestamp(g_when);
+            g_when += 8000;
+            memset(buf, 0, sizeof(buf));
+            ga_stub_read_state(1, buf, &a);
+        }
+        check("three pulses for the third mode", g_vib_on == 3, g_vib_on, 3);
+        check("and the motors end up still", g_vib_last == 0, g_vib_last, 0);
+    }
+
+    printf("the stick can pause the gyro\n");
+    sample_reset();
+    g_sample[GA_OFF_RX] = 60;             /* pushed left */
+    set_float(GA_OFF_ANGVEL + 4, -2.0f);  /* while turning right */
+    c = (ga_config_t){0};
+    ga_config_defaults(&c);
+    c.activation = GA_ACT_ALWAYS;
+    c.tighten = 0.0f;
+    c.smooth_rate = 0.0f;
+    c.calibrate = 0;
+    c.stick_pauses = 1;
+    ga_config_clamp(&c);
+    prepare(&a, &c);
+    run(&a, &x, &y);
+    check("a stick in use is passed through as pushed", x == 60, x, 60);
+    g_sample[GA_OFF_RX] = 128;
+    prepare(&a, &c);
+    run(&a, &x, &y);
+    check("let go, the gyro has it again", x > 140, x, 200);
 
     printf(failures ? "\n%d failure(s)\n" : "\nall transform checks passed\n",
            failures);

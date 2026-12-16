@@ -1,0 +1,69 @@
+# GyroAim profile for Grand Theft Auto VI - mode 1, on foot.
+#
+# Installed as /data/gyroaim/<TITLE>.txt by tools/install-profile.py. Layered
+# over the general settings, so everything that shapes this mode is named here
+# rather than inherited by accident.
+#
+# Gyro aims only while L2 is held, which is how GTA aims: third-person games
+# are best with gyro on the aim button rather than always on. Two fingers on
+# the touchpad (not pressed) go to the vehicle mode; hold them half a second
+# for flying.
+
+modes=3
+mode_gesture=1
+mode_buzz=0
+
+activation=2
+trigger_right=0
+trigger_threshold=40
+
+space=1
+route_yaw_rx=-1
+route_yaw_ry=0
+route_yaw_lx=0
+route_yaw_ly=0
+route_pitch_rx=0
+route_pitch_ry=1
+route_pitch_lx=0
+route_pitch_ly=0
+route_roll_rx=0
+route_roll_ry=0
+route_roll_lx=0
+route_roll_ly=0
+read_yaw=0
+read_pitch=0
+read_roll=0
+
+# Camera degrees per degree of hand movement. Vertical a little under
+# horizontal, as most good gyro setups do.
+strength_yaw=1.2000
+strength_pitch=0.9000
+strength_roll=1.0000
+
+# Acceleration from Jibb Smart's reference values (x1 at rest, x2 by 75 deg/s),
+# which is also Fortnite's default. Slow aim stays 1:1-ish; turning fast reaches
+# the edges without a stick.
+accel_mul=2.0000
+sens_lo_rate=0.0000
+sens_hi_rate=75.0000
+
+# GTA's own aim camera. max_turn is a guess until measured: hold L2, push the
+# right stick fully right, time one full turn, enter 360 / seconds. The curve
+# assumes the in-game right-stick deadzone at its minimum and a linear aim
+# response curve; see docs/GTA6.md.
+max_turn=300.0000
+game_deadzone=0.0600
+game_outer=0.0200
+game_power=1.0000
+
+# Steadiness: soft tightening and smoothing near Jibb's 5 deg/s, flicks untouched.
+tighten=5.0000
+smooth_rate=6.0000
+carry_cap=0.2500
+
+merge_stick=1
+stick_deadzone=20
+stick_pauses=0
+
+calibrate=1
+rumble=0

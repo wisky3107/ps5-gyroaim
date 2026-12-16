@@ -194,6 +194,35 @@ async function conditions() {
         !sent.some(u => /api\/defaults/.test(u)),
         nodes['defaults'].textContent);
 
+  // Modes: one mode is the tool as it always was, so no bar at all; with
+  // three, three buttons with the one in force lit, and pressing one has to
+  // reach the service.
+  state.config = { activation: 2, modes: 1 };
+  state.mode = 0;
+  await refresh();
+  check('with one mode there is no mode bar',
+        nodes['modebar'].hidden === true, String(nodes['modebar'].hidden));
+
+  state.config = { activation: 2, modes: 3 };
+  state.mode = 1;
+  await refresh();
+  check('with three modes the bar is shown',
+        nodes['modebar'].hidden === false && nodes['mode_2'].hidden === false,
+        String(nodes['modebar'].hidden));
+  check('the mode in force is lit', / cur$/.test(nodes['mode_1'].className) &&
+        !/ cur$/.test(nodes['mode_0'].className), nodes['mode_1'].className);
+
+  state.config = { activation: 2, modes: 2 };
+  await refresh();
+  check('with two modes flying is not offered', nodes['mode_2'].hidden === true,
+        String(nodes['mode_2'].hidden));
+
+  sent.length = 0;
+  nodes['mode_0'].fire('click');
+  await settle();
+  check('pressing a mode asks the service for it',
+        sent.some(u => u === '/api/mode?n=0'), sent.join(' ') || 'nothing');
+
   console.log(failures ? '\npage checks FAILED' : '\nall page checks passed');
   process.exit(failures ? 1 : 0);
 }

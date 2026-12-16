@@ -381,6 +381,27 @@ static INLINE float drive_stick(ga_args_t *a, uint8_t *data, unsigned stick,
     int xoff = stick ? GA_OFF_LX : GA_OFF_RX;
     int yoff = stick ? GA_OFF_LY : GA_OFF_RY;
 
+    float sx = (float)((int)data[xoff] - 128) / a->k.counts;
+    float sy = (float)((int)data[yoff] - 128) / a->k.counts;
+    float sm = __builtin_sqrtf(sx * sx + sy * sy);
+    float dz = (float)a->stick_deadzone / a->k.counts;
+
+    /* The thumb is on this stick and it is meant to win: hand the game the
+     * stick exactly as it came, and drop any flick still owed, so letting go
+     * of the stick does not deliver a turn from before it was touched. */
+    if (a->stick_pauses && sm > dz) {
+        a->carry[stick][0] = a->k.zero;
+        a->carry[stick][1] = a->k.zero;
+        if (stick) {
+            a->out_lx = data[xoff];
+            a->out_ly = data[yoff];
+        } else {
+            a->out_rx = data[xoff];
+            a->out_ry = data[yoff];
+        }
+        return a->k.zero;
+    }
+
     /* What the hands are already asking for through the stick itself. Running
      * it through the game's own curve first is what lets the two be added
      * without the curve landing on the gyro's contribution twice.
@@ -388,10 +409,6 @@ static INLINE float drive_stick(ga_args_t *a, uint8_t *data, unsigned stick,
      * Mind the two frames: a stick's vertical axis grows downward, while the
      * camera's grows upward, so the stick's vertical part is subtracted. */
     if (a->merge_stick) {
-        float sx = (float)((int)data[xoff] - 128) / a->k.counts;
-        float sy = (float)((int)data[yoff] - 128) / a->k.counts;
-        float sm = __builtin_sqrtf(sx * sx + sy * sy);
-        float dz = (float)a->stick_deadzone / a->k.counts;
         if (sm > dz && sm > a->k.eps) {
             float v = lut(a, a->lut_to_vel, sm) * a->max_turn;
             vx = vx + sx / sm * v;
@@ -477,6 +494,66 @@ static INLINE float drive_stick(ga_args_t *a, uint8_t *data, unsigned stick,
     return frac;
 }
 
+/* Two fingers on the touchpad switch modes.
+ *
+ * Only reported here; the service decides what each gesture means, because it
+ * holds the settings of every mode and the stub holds only the one in force.
+ * A hold is reported the moment it qualifies, not on release, so its pulse
+ * arrives while the fingers are still down and says it has been taken.
+ *
+ * From the second finger landing until the pad is let go of entirely, the
+ * game is told nothing is touching it. Lifting two fingers is rarely
+ * simultaneous, and the finger left behind for a frame or two would otherwise
+ * reach the game as a stray tap. */
+static INLINE void watch_gesture(ga_args_t *a, uint8_t *data, uint64_t ts)
+{
+    uint8_t fingers = data[GA_OFF_FINGERS];
+
+    if (a->touch_state == 0u && fingers >= 2u) {
+        a->touch_state = 1u;
+        a->touch_since = ts;
+    }
+    if (a->touch_state == 0u)
+        return;
+
+    if (fingers == 0u) {
+        if (a->touch_state == 1u) {
+            a->gesture_kind = GA_GESTURE_TAP;
+            a->gesture_seq = a->gesture_seq + 1u;
+        }
+        a->touch_state = 0u;
+        return;
+    }
+
+    if (a->touch_state == 1u && ts > a->touch_since &&
+        ts - a->touch_since >= GA_GESTURE_HOLD_US) {
+        a->gesture_kind = GA_GESTURE_HOLD;
+        a->gesture_seq = a->gesture_seq + 1u;
+        a->touch_state = 2u;
+    }
+
+    data[GA_OFF_FINGERS] = 0;
+    for (int i = 0; i < 16; i++)
+        data[GA_OFF_TOUCH0 + i] = 0;
+}
+
+/* Plays out a confirming pulse, one per mode number, so the hands know which
+ * mode they are in without looking at a phone. Returns 1 while one is
+ * playing, so the turn-rate rumble keeps out of its way. */
+static INLINE int play_buzz(ga_args_t *a, int32_t handle, uint64_t ts,
+                            int fresh)
+{
+    if (!a->buzz_left)
+        return 0;
+    if (fresh && ts >= a->buzz_next) {
+        a->buzz_left = a->buzz_left - 1u;
+        /* Odd counts are the on halves, so the last half is always off. */
+        set_rumble(a, handle, (a->buzz_left & 1u) ? 200u : 0u, ts);
+        a->buzz_next = ts + GA_BUZZ_HALF_US;
+    }
+    return 1;
+}
+
 static INLINE void transform(ga_args_t *a, uint8_t *data, int32_t handle)
 {
     uint32_t age = __atomic_add_fetch(&a->age, 1u, __ATOMIC_RELAXED);
@@ -504,7 +581,30 @@ static INLINE void transform(ga_args_t *a, uint8_t *data, int32_t handle)
     uint64_t ts = load_u64(data + GA_OFF_TIMESTAMP);
     a->last_timestamp = ts;
 
-    int active = a->enabled && age <= GA_STALE_READS && is_active(a, data);
+    int live = a->enabled && age <= GA_STALE_READS;
+    int active = live && is_active(a, data);
+
+    /* Watched whether or not the condition is met: switching to a mode whose
+     * condition is Always has to be possible from one whose trigger is up. */
+    if (live && a->mode_gesture)
+        watch_gesture(a, data, ts);
+
+    /* A new mode means new routing, so whatever the last one had remembered
+     * no longer means anything: rest is taken afresh where the pad is now,
+     * which is also why the gesture is made with the pad held as at rest. */
+    int mode_changed = 0;
+    if (a->mode != a->mode_seen) {
+        a->mode_seen = a->mode;
+        mode_changed = 1;
+        for (unsigned s = 0; s < GA_STICK_COUNT; s++) {
+            a->carry[s][0] = a->k.zero;
+            a->carry[s][1] = a->k.zero;
+        }
+        if (a->mode_buzz && a->mode < GA_MODE_MAX) {
+            a->buzz_left = (a->mode + 1u) * 2u;
+            a->buzz_next = ts;
+        }
+    }
 
     /* Taking rest from the moment the condition engages means pressing the
      * trigger says "straight ahead is here", and nothing has time to drift.
@@ -533,6 +633,10 @@ static INLINE void transform(ga_args_t *a, uint8_t *data, int32_t handle)
     if (fresh)
         a->last_ts = ts;
 
+    /* Played out even when the service has gone quiet, or a pulse caught
+     * half way would leave the motors running. */
+    int buzzing = play_buzz(a, handle, ts, fresh);
+
     rates(a, av, ac, rate, local);
     for (int i = 0; i < GA_SRC_COUNT; i++)
         a->rate[i] = rate[i];
@@ -556,7 +660,7 @@ static INLINE void transform(ga_args_t *a, uint8_t *data, int32_t handle)
         for (int n = 0; n < GA_RING_N; n++)
             for (int i = 0; i < GA_SRC_COUNT; i++)
                 a->ring[n][i] = a->k.zero;
-        if (a->rumble_last_level && fresh)
+        if (a->rumble_last_level && fresh && !buzzing)
             set_rumble(a, handle, 0, ts);
         __atomic_add_fetch(&a->sample_seq, 1u, __ATOMIC_RELAXED);
         return;
@@ -588,7 +692,7 @@ static INLINE void transform(ga_args_t *a, uint8_t *data, int32_t handle)
         }
     }
 
-    if (a->rest_seen != a->rest_epoch ||
+    if (a->rest_seen != a->rest_epoch || mode_changed ||
         (engaged && a->rest_on_activate)) {
         a->rest_seen = a->rest_epoch;
         for (int i = 0; i < GA_SRC_COUNT; i++)
@@ -725,7 +829,9 @@ static INLINE void transform(ga_args_t *a, uint8_t *data, int32_t handle)
     /* Rumble that rises with how hard the controls are being pushed. Rate
      * limited, and only sent when the level changes, because this calls back
      * into Sony's library from the game's own thread. */
-    if (a->rumble && fresh) {
+    if (buzzing) {
+        /* the mode pulse has the motors */
+    } else if (a->rumble && fresh) {
         uint32_t level = (uint32_t)(a->out_frac * a->rumble_scale * a->k.full);
         if (level > 255u)
             level = 255u;

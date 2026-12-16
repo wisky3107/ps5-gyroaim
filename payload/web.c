@@ -84,17 +84,17 @@ static void apply_query(ga_web_state_t *st, char *query)
 
 static int state_json(ga_web_state_t *st, char *out, size_t n)
 {
-    char cfg[1536];
+    char cfg[2048];
     int w;
 
     ga_config_json(&st->cfg, cfg, sizeof(cfg));
 
     w = snprintf(out, n, "{\"config\":%s,\"status\":\"%s\",\"title\":\"%s\","
                  "\"path\":\"%s\",\"version\":\"%s\",\"build\":\"%s\","
-                 "\"kstuff\":%d,"
+                 "\"kstuff\":%d,\"mode\":%d,"
                  "\"attached\":%d,\"live\":",
                  cfg, st->status, st->title, st->path, GA_VERSION, GA_BUILD,
-                 st->kstuff ? 1 : 0, st->attached ? 1 : 0);
+                 st->kstuff ? 1 : 0, st->mode, st->attached ? 1 : 0);
     if (!st->have_live || !st->attached) {
         w += snprintf(out + w, n - (size_t)w, "null}");
         return w;
@@ -176,7 +176,7 @@ static void serve(int fd, ga_web_state_t *st)
         !strcmp(path, "/api/save") || !strcmp(path, "/api/reload") ||
         !strcmp(path, "/api/defaults") ||
         !strcmp(path, "/api/quit") || !strcmp(path, "/api/uninstall") ||
-        !strcmp(path, "/api/rest")) {
+        !strcmp(path, "/api/rest") || !strcmp(path, "/api/mode")) {
         char *body = malloc(RESP_MAX);
         if (!body) {
             reply(fd, 404, "text/plain", "", 0);
@@ -193,6 +193,12 @@ static void serve(int fd, ga_web_state_t *st)
             st->defaults_request = 1;
         else if (!strcmp(path, "/api/rest"))
             st->rest_request = 1;
+        else if (!strcmp(path, "/api/mode") && query &&
+                 !strncmp(query, "n=", 2)) {
+            int want = atoi(query + 2);
+            if (want >= 0 && want < GA_MODE_MAX)
+                st->mode_request = want + 1;
+        }
         else if (!strcmp(path, "/api/quit"))
             st->quit_request = 1;
         else if (!strcmp(path, "/api/uninstall")) {

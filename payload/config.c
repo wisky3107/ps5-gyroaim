@@ -72,6 +72,14 @@ void ga_config_defaults(ga_config_t *c)
 
     c->merge_stick = 1;
     c->stick_deadzone = 20;
+    c->stick_pauses = 0;
+
+    /* One mode: the gesture does nothing until a game asks for more. */
+    c->modes = 1;
+    c->mode_gesture = 1;
+    /* Off, because pulsing the motors needs legacy motor emulation, which can
+     * change how the game's own haptics feel until it sets them again. */
+    c->mode_buzz = 0;
 
     c->calibrate = 1;
 
@@ -135,6 +143,10 @@ void ga_config_clamp(ga_config_t *c)
 
     c->merge_stick = c->merge_stick ? 1 : 0;
     c->stick_deadzone = clampi(c->stick_deadzone, 0, 120);
+    c->stick_pauses = c->stick_pauses ? 1 : 0;
+    c->modes = clampi(c->modes, 1, GA_MODE_MAX);
+    c->mode_gesture = c->mode_gesture ? 1 : 0;
+    c->mode_buzz = c->mode_buzz ? 1 : 0;
 
     c->calibrate = c->calibrate ? 1 : 0;
     for (int i = 0; i < 3; i++)
@@ -246,6 +258,12 @@ void ga_config_to_args(const ga_config_t *c, ga_args_t *a)
 
     a->merge_stick = (uint32_t)c->merge_stick;
     a->stick_deadzone = (uint32_t)c->stick_deadzone;
+    a->stick_pauses = (uint32_t)c->stick_pauses;
+
+    /* The mode number itself is the service's to set; it is not a setting.
+     * Watching for the gesture only matters when there is somewhere to go. */
+    a->mode_gesture = (uint32_t)(c->mode_gesture && c->modes > 1);
+    a->mode_buzz = (uint32_t)c->mode_buzz;
 
     for (int i = 0; i < 3; i++)
         a->bias[i] = c->bias[i];
@@ -462,6 +480,10 @@ void ga_config_title_path(const char *title, char *out, size_t n)
     I("axis_roll", axis_roll)                            \
     I("merge_stick", merge_stick)                        \
     I("stick_deadzone", stick_deadzone)                  \
+    I("stick_pauses", stick_pauses)                      \
+    I("modes", modes)                                    \
+    I("mode_gesture", mode_gesture)                      \
+    I("mode_buzz", mode_buzz)                            \
     I("calibrate", calibrate)                            \
     I("rumble", rumble)                                  \
     I("rumble_period_ms", rumble_period_ms)              \
@@ -648,4 +670,83 @@ int ga_config_save(const ga_config_t *c, const char *path)
             (double)c->bias[0], (double)c->bias[1], (double)c->bias[2]);
     fclose(f);
     return 0;
+}
+
+/* ---- modes -------------------------------------------------------------- */
+
+void ga_config_mode_path(const char *base, int mode, char *out, size_t n)
+{
+    size_t len = strlen(base);
+
+    if (mode <= 0) {
+        snprintf(out, n, "%s", base);
+        return;
+    }
+    /* settings.txt becomes settings.m1.txt, PPSA38500.txt PPSA38500.m1.txt */
+    if (len > 4 && !strcmp(base + len - 4, ".txt"))
+        len -= 4;
+    snprintf(out, n, "%.*s.m%d.txt", (int)len, base, mode);
+}
+
+int ga_config_load_mode(ga_config_t *c, const char *base, int mode)
+{
+    char path[GA_PATH_MAX + 8];
+
+    if (mode <= 0)
+        return 0;
+    ga_config_mode_path(base, mode, path, sizeof(path));
+    return ga_config_load(c, path) == 0 ? 1 : 0;
+}
+
+/* Keys that describe the game or the pad rather than one way of playing it.
+ * A mode file never holds them, so they cannot drift apart between modes. */
+static int game_wide(const char *key)
+{
+    return !strcmp(key, "modes") || !strcmp(key, "mode_gesture") ||
+           !strcmp(key, "mode_buzz");
+}
+
+int ga_config_save_diff(const ga_config_t *c, const ga_config_t *base,
+                        const char *path)
+{
+    FILE *f = fopen(path, "w");
+    char mine[32], theirs[32];
+
+    if (!f)
+        return -1;
+
+    fprintf(f, "# GyroAim mode settings: only what differs from mode 0,\n"
+               "# which lives in the file without the .m<k> part.\n");
+
+    /* Compared as they would be written, so a value that only differs past
+     * the precision kept on disk does not count as a difference. */
+#define D_ANY(name, fmt, cast, member)                                  \
+    if (!game_wide(name)) {                                             \
+        snprintf(mine, sizeof(mine), fmt, (cast)c->member);             \
+        snprintf(theirs, sizeof(theirs), fmt, (cast)base->member);      \
+        if (strcmp(mine, theirs))                                       \
+            fprintf(f, name "=%s\n", mine);                             \
+    }
+#define D_INT(name, member)   D_ANY(name, "%d", int, member)
+#define D_FLOAT(name, member) D_ANY(name, "%.4f", double, member)
+#define D_U32(name, member)   D_ANY(name, "0x%x", unsigned, member)
+
+    FIELDS(D_INT, D_FLOAT, D_U32)
+
+#undef D_ANY
+#undef D_INT
+#undef D_FLOAT
+#undef D_U32
+
+    fclose(f);
+    return 0;
+}
+
+int ga_mode_after_gesture(int mode, int modes, int kind)
+{
+    if (modes < 2)
+        return 0;
+    if (kind == GA_GESTURE_HOLD && modes >= 3)
+        return mode == 2 ? 0 : 2;
+    return mode == 0 ? 1 : 0;
 }

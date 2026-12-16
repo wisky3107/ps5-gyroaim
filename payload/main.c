@@ -357,11 +357,80 @@ static void publish_status(ga_web_state_t *web, int attached,
     pthread_mutex_unlock(&web->lock);
 }
 
+/* ---- modes ------------------------------------------------------------- *
+ *
+ * `base` is mode 0 as it stands, the layer every other mode is written
+ * against; `cfg` in the portal's state is whichever mode is in force. The
+ * two are the same thing in mode 0.
+ */
+typedef struct {
+    int         mode;
+    ga_config_t base;
+    char        base_path[GA_PATH_MAX];
+    char        active_path[GA_PATH_MAX];
+} ga_modes_t;
+
+/* Builds the settings for one mode of one game, from the defaults up. Returns
+ * what ga_config_for_title does: 1 if the game has a profile of its own. */
+static int load_settings(ga_web_state_t *web, ga_modes_t *m, const char *title)
+{
+    int own = ga_config_for_title(&web->cfg, title, m->base_path,
+                                  sizeof(m->base_path));
+
+    m->base = web->cfg;
+    if (m->mode >= web->cfg.modes)
+        m->mode = 0;
+    if (m->mode > 0) {
+        if (!ga_config_load_mode(&web->cfg, m->base_path, m->mode))
+            ga_log("mode %d has no file of its own yet; it starts as mode 0",
+                   m->mode + 1);
+    }
+    ga_config_mode_path(m->base_path, m->mode, m->active_path,
+                        sizeof(m->active_path));
+    snprintf(web->path, sizeof(web->path), "%s", m->active_path);
+    web->mode = m->mode;
+    return own;
+}
+
+/* Writes the settings in force where they belong. Mode 0 is written whole,
+ * as before. Any other mode is written as its difference from mode 0, after
+ * folding into mode 0 what belongs to the game as a whole, so the drift offset
+ * learned while driving is the one used on foot. */
+static void save_settings(ga_web_state_t *web, ga_modes_t *m)
+{
+    if (m->mode == 0) {
+        ga_config_save(&web->cfg, m->active_path);
+        m->base = web->cfg;
+        return;
+    }
+    m->base.modes = web->cfg.modes;
+    m->base.mode_gesture = web->cfg.mode_gesture;
+    m->base.mode_buzz = web->cfg.mode_buzz;
+    for (int i = 0; i < 3; i++)
+        m->base.bias[i] = web->cfg.bias[i];
+    ga_config_save(&m->base, m->base_path);
+    ga_config_save_diff(&web->cfg, &m->base, m->active_path);
+}
+
+static void build_args(const ga_web_state_t *web, const ga_modes_t *m,
+                       ga_args_t *settings, uint32_t cal_epoch)
+{
+    ga_config_to_args(&web->cfg, settings);
+    settings->cal_epoch = cal_epoch;
+    settings->mode = (uint32_t)m->mode;
+}
+
+static const char *const k_mode_names[GA_MODE_MAX] = {
+    "on foot", "vehicle", "flying"
+};
+
 int main(void)
 {
     pid_t game = -1;
     char title[GA_TITLE_ID_MAX] = "";
-    char active_path[GA_PATH_MAX];
+    static ga_modes_t modes;
+    uint32_t last_gesture = 0;
+    int have_gesture = 0;       /* last_gesture means something yet */
     uint32_t cal_epoch = 1;
     ga_inject_t inj;
     ga_args_t settings;
@@ -408,16 +477,15 @@ int main(void)
     }
     write_pidfile();
 
-    ga_config_for_title(&web.cfg, NULL, active_path, sizeof(active_path));
+    memset(&modes, 0, sizeof(modes));
+    load_settings(&web, &modes, NULL);
     /* Written back whole. A file from an older build gains the keys added
      * since, rather than leaving them to the defaults on every run. These are
      * the base layer, so a complete set is exactly what is wanted here; a
      * game's own profile stays sparse and overrides only what it names. */
-    if (ga_config_save(&web.cfg, active_path) == 0)
-        ga_log("settings kept in %s", active_path);
-    ga_config_to_args(&web.cfg, &settings);
-    settings.cal_epoch = cal_epoch;
-    snprintf(web.path, sizeof(web.path), "%s", active_path);
+    if (ga_config_save(&web.cfg, modes.active_path) == 0)
+        ga_log("settings kept in %s", modes.active_path);
+    build_args(&web, &modes, &settings, cal_epoch);
 
     ga_web_start(portal, &web);
 
@@ -458,11 +526,29 @@ int main(void)
             break;      /* the shutdown path below unhooks the game */
         }
         if (web.save_as_title && title[0]) {
-            ga_config_title_path(title, active_path, sizeof(active_path));
-            snprintf(web.path, sizeof(web.path), "%s", active_path);
+            /* Mode 0 as it stands becomes the game's own profile, and the
+             * mode in force is written beside it. */
+            ga_config_title_path(title, modes.base_path,
+                                 sizeof(modes.base_path));
+            if (modes.mode > 0)
+                ga_config_save(&modes.base, modes.base_path);
+            ga_config_mode_path(modes.base_path, modes.mode,
+                                modes.active_path, sizeof(modes.active_path));
+            snprintf(web.path, sizeof(web.path), "%s", modes.active_path);
             web.save_as_title = 0;
             web.cfg_dirty = 1;
-            ga_log("settings will now be kept in %s", active_path);
+            ga_log("settings will now be kept in %s", modes.active_path);
+        }
+        if (web.mode_request) {
+            int want = web.mode_request - 1;
+            web.mode_request = 0;
+            if (want >= 0 && want < web.cfg.modes && want != modes.mode) {
+                modes.mode = want;
+                load_settings(&web, &modes, title[0] ? title : NULL);
+                build_args(&web, &modes, &settings, cal_epoch);
+                ga_log("mode %d, %s, chosen from the portal", want + 1,
+                       k_mode_names[want]);
+            }
         }
         if (web.rest_request) {
             web.rest_request = 0;
@@ -476,26 +562,34 @@ int main(void)
              * minute of play worse while it was measured again. */
             float keep[3] = { web.cfg.bias[0], web.cfg.bias[1],
                               web.cfg.bias[2] };
-            ga_config_defaults(&web.cfg);
+            if (modes.mode > 0) {
+                /* A mode's defaults are mode 0: an empty difference. */
+                web.cfg = modes.base;
+            } else {
+                ga_config_defaults(&web.cfg);
+            }
             for (int i = 0; i < 3; i++)
                 web.cfg.bias[i] = keep[i];
             web.cfg_dirty = 1;
             ga_log("settings put back to the defaults, kept in %s",
-                   active_path);
+                   modes.active_path);
         }
         if (web.reload_request) {
             web.reload_request = 0;
-            if (ga_config_for_title(&web.cfg, title, active_path,
-                                    sizeof(active_path)) >= 0) {
-                ga_log("settings reread from %s", active_path);
+            if (load_settings(&web, &modes, title[0] ? title : NULL) >= 0) {
+                ga_log("settings reread from %s", modes.active_path);
                 web.cfg_dirty = 1;
             }
         }
         if (web.cfg_dirty) {
-            ga_config_to_args(&web.cfg, &settings);
-            settings.cal_epoch = cal_epoch;
             web.cfg_dirty = 0;
-            ga_config_save(&web.cfg, active_path);
+            save_settings(&web, &modes);
+            /* Fewer modes than the one in force: back to the first. */
+            if (modes.mode >= web.cfg.modes) {
+                modes.mode = 0;
+                load_settings(&web, &modes, title[0] ? title : NULL);
+            }
+            build_args(&web, &modes, &settings, cal_epoch);
         }
         pthread_mutex_unlock(&web.lock);
 
@@ -518,14 +612,17 @@ int main(void)
             /* Rebuilt from the defaults and the general settings up, so
              * nothing of the game just left can survive into this one. */
             pthread_mutex_lock(&web.lock);
-            int own = ga_config_for_title(&web.cfg, title, active_path,
-                                          sizeof(active_path));
+            /* Every game starts in its first mode, which for GTA is on
+             * foot: that is how every save loads. */
+            modes.mode = 0;
+            int own = load_settings(&web, &modes, title);
             ga_log(own == 1 ? "using the profile saved for %s"
                             : "no profile saved for %s; general settings",
                    title);
-            snprintf(web.path, sizeof(web.path), "%s", active_path);
-            ga_config_to_args(&web.cfg, &settings);
-            settings.cal_epoch = cal_epoch;
+            if (web.cfg.modes > 1)
+                ga_log("%s has %d modes; two fingers on the touchpad switch "
+                       "them", title, web.cfg.modes);
+            build_args(&web, &modes, &settings, cal_epoch);
             pthread_mutex_unlock(&web.lock);
 
             publish_status(&web, 0, title, "attaching", NULL, 0);
@@ -563,6 +660,9 @@ int main(void)
 
             if (rc == 0) {
                 attached = 1;
+                /* A stub taken over from an earlier run carries its own count
+                 * of gestures; the first reading only learns where it is. */
+                have_gesture = 0;
                 ga_inject_publish(&inj, &settings);
                 if (GA_SELFTEST)
                     selftest(&inj, &settings, &web.cfg);
@@ -603,15 +703,34 @@ int main(void)
             } else if (ga_inject_read(&inj, &telemetry) == 0) {
                 publish_status(&web, 1, title, "transform live", &telemetry, 1);
 
-                /* Learn the gyro's resting offset while the pad is still. */
                 pthread_mutex_lock(&web.lock);
+
+                /* Two fingers on the touchpad: move to the mode the gesture
+                 * leads to. Settings come from disk, so nothing of the mode
+                 * just left survives into the next. */
+                if (have_gesture && telemetry.gesture_seq != last_gesture) {
+                    int next = ga_mode_after_gesture(
+                        modes.mode, web.cfg.modes,
+                        (int)telemetry.gesture_kind);
+                    if (next != modes.mode) {
+                        modes.mode = next;
+                        load_settings(&web, &modes, title);
+                        build_args(&web, &modes, &settings, cal_epoch);
+                        ga_log("%s: mode %d, %s", title, next + 1,
+                               k_mode_names[next]);
+                    }
+                }
+                last_gesture = telemetry.gesture_seq;
+                have_gesture = 1;
+
+                /* Learn the gyro's resting offset while the pad is still. */
                 uint32_t before = cal_epoch;
                 int learned = ga_config_calibrate(&web.cfg, &telemetry,
                                                   &cal_epoch);
                 if (learned) {
                     for (int i = 0; i < 3; i++)
                         settings.bias[i] = web.cfg.bias[i];
-                    ga_config_save(&web.cfg, active_path);
+                    save_settings(&web, &modes);
                 }
                 if (cal_epoch != before)
                     settings.cal_epoch = cal_epoch;

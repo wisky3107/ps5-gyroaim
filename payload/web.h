@@ -19,6 +19,8 @@ typedef struct {
     int         defaults_request; /* portal asked for the built-in settings */
     int         quit_request;   /* portal asked the service to stop */
     int         rest_request;   /* portal asked to make here the rest position */
+    int         mode_request;   /* 1 + the mode the portal asked for, or 0 */
+    int         mode;           /* the mode in force, 0 based */
     int         uninstall;      /* 1 keep settings, 2 take those too */
     int         kstuff;         /* can the transform be installed at all */
     char        path[GA_PATH_MAX];   /* where settings are being kept */

@@ -76,6 +76,21 @@ enum {
     GA_SPACE_PLAYER,      /* yaw from the component around gravity */
 };
 
+/* At most this many modes: on foot, in a vehicle, flying. */
+#define GA_MODE_MAX       3
+
+/* What a two-finger touch on the touchpad meant. */
+enum {
+    GA_GESTURE_NONE = 0,
+    GA_GESTURE_TAP,       /* let go before the hold time */
+    GA_GESTURE_HOLD,      /* held past it; reported while still held */
+};
+
+/* How long two fingers must stay down to count as a hold, in microseconds,
+ * and how long each half of a confirming pulse lasts. */
+#define GA_GESTURE_HOLD_US  500000u
+#define GA_BUZZ_HALF_US     90000u
+
 /* Reads without a settings refresh before the stub stops touching the data.
  * If the service dies the game goes back to normal input rather than freezing
  * mid-turn. */
@@ -207,6 +222,22 @@ typedef struct {
     volatile uint32_t stick_deadzone;    /* physical stick counts from centre */
     volatile uint32_t merge_stick;       /* combine with the physical stick */
 
+    /* Let go of the gyro on a stick whenever the thumb is on that stick, as
+     * Fortnite and Overwatch offer. Off by default: merging the two is the
+     * better default, but some people want the stick to win outright. */
+    volatile uint32_t stick_pauses;
+
+    /* Modes, for games that switch between kinds of control. GTA is the case
+     * that motivated it: L2 is aim on foot and brake in a car, so one set of
+     * settings either aims while braking or cannot steer.
+     *
+     * The service owns the settings of every mode and publishes only the one
+     * in force, with its number here. The stub only reports gestures and
+     * notices when the number changes. */
+    volatile uint32_t mode;              /* which mode the settings belong to */
+    volatile uint32_t mode_gesture;      /* 1 to watch for two-finger touches */
+    volatile uint32_t mode_buzz;         /* pulse the motors on a change */
+
     /* Rumble that rises with turn rate, so the gyro can be felt working. */
     volatile uint32_t rumble;
     volatile float    rumble_scale;
@@ -269,6 +300,25 @@ typedef struct {
     volatile uint32_t rumble_last_level;
     volatile uint64_t rumble_last_ts;
     volatile uint64_t rumble_mode_ts;
+
+    /* ---- mode gestures: stub writes, service reads ---- *
+     *
+     * Two fingers on the touchpad, without pressing it, is the gesture: GTA
+     * puts the map on the touchpad click and nothing on a two-finger touch.
+     * A short touch and a long one are told apart, so one gesture can toggle
+     * between on foot and in a vehicle and the other can pick flying. The
+     * touch is hidden from the game from the moment a second finger lands
+     * until the pad is let go of entirely. */
+    volatile uint32_t gesture_seq;       /* bumped on every gesture */
+    volatile uint32_t gesture_kind;      /* GA_GESTURE_* of the latest one */
+    volatile uint32_t touch_state;       /* 0 idle, 1 two down, 2 two down and
+                                          * already reported as a hold */
+    volatile uint64_t touch_since;       /* when the second finger landed */
+
+    /* The mode this stub last acted on, to catch a change however it came. */
+    volatile uint32_t mode_seen;
+    volatile uint32_t buzz_left;         /* half pulses still to play */
+    volatile uint64_t buzz_next;         /* when the next half pulse is due */
 
     /* ---- telemetry: stub writes, service reads ---- */
     volatile uint64_t calls;
@@ -377,6 +427,13 @@ GA_STUB_OWNED(was_active);
 GA_STUB_OWNED(applied);
 GA_STUB_OWNED(calls);
 GA_STUB_OWNED(sample_seq);
+GA_STUB_OWNED(gesture_seq);
+GA_STUB_OWNED(gesture_kind);
+GA_STUB_OWNED(touch_state);
+GA_STUB_OWNED(touch_since);
+GA_STUB_OWNED(mode_seen);
+GA_STUB_OWNED(buzz_left);
+GA_STUB_OWNED(buzz_next);
 
 #undef GA_STUB_OWNED
 

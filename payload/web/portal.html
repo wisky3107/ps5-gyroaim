@@ -99,12 +99,25 @@ font-size:12.5px;font-weight:600;line-height:1.1;cursor:pointer}
 .bchip.on{border-color:var(--acc);color:#fff;background:var(--acc)}
 .bchip.down{box-shadow:inset 0 0 0 2px var(--ok)}
 .armed{border-color:var(--warn);color:var(--warn);font-weight:600}
+.mbtn{flex:1 1 0;min-width:6em}
+button.flat.mbtn.cur{background:var(--acc);color:#fff;border-color:var(--acc)}
 .on{color:var(--ok);font-weight:600}
 .warn{color:var(--warn);font-weight:600}
 .off{color:var(--mut)}
 </style>
 <div class='top'><h1>GyroAim</h1><span class='where' id='where'></span></div>
 <div id='status'><i id='dot'></i><span id='statusText'>connecting</span></div>
+<section id='modebar' hidden><div class='body' style='padding-top:12px'>
+<div class='btns'>
+<button class='flat mbtn' id='mode_0'>On foot</button>
+<button class='flat mbtn' id='mode_1'>Vehicle</button>
+<button class='flat mbtn' id='mode_2'>Flying</button>
+</div>
+<p class='note'>Each mode keeps its own settings, and everything below edits
+the one in force. On the pad: two fingers on the touchpad, without pressing it,
+goes between on foot and vehicle; keep them there half a second for flying.
+Hold the controller as at rest when you do it, since that becomes rest.</p>
+</div></section>
 <section><details open><summary>Live</summary><div class='body'>
 <div class='live'>
 <div class='cell'><b>State</b><span id='v_state'>-</span></div>
@@ -191,7 +204,12 @@ var SPEC=[
 ['carry_cap','Flick carry','num',0,1.5,0.05,'How much of an over-fast flick is held back and delivered just after.']]],
 ['The physical stick',0,[
 ['merge_stick','Combine with the stick','bool','Lets the stick and the gyro steer together.'],
-['stick_deadzone','Stick counts to ignore','num',0,120,1,'How far the stick must move before it counts as being used.']]],
+['stick_deadzone','Stick counts to ignore','num',0,120,1,'How far the stick must move before it counts as being used.'],
+['stick_pauses','Stick pauses the gyro','bool','While a thumb is on a stick, that stick is left exactly as pushed and the gyro waits. Off merges the two instead.']]],
+['Modes',0,[
+['modes','Modes','sel',[[1,'One'],[2,'Two: on foot, vehicle'],[3,'Three: on foot, vehicle, flying']]],
+['mode_gesture','Switch with two fingers','bool','Two fingers resting on the touchpad, not pressing it. The game is not shown that touch.'],
+['mode_buzz','Pulse on a change','bool','One pulse per mode number. Needs legacy motor emulation, which can change how the game’s own haptics feel.']]],
 ['Axes',0,[
 ['space','Gyro space','sel',[[0,'As held'],[1,'Level with the world']]],
 ['axis_yaw','Yaw from','sel',[[0,'Gyro X'],[1,'Gyro Y'],[2,'Gyro Z']]],
@@ -476,6 +494,7 @@ live=j.live;
 el('statusText').textContent=j.status;
 el('where').textContent=j.title?('game '+j.title):'';
 el('pathNote').textContent='Settings are being kept in '+j.path;
+paintModes(j.config.modes||1,j.mode||0);
 var d=el('dot');
 if(!j.live){d.className='';['v_state','v_hand','v_cam','v_defl','v_in','v_out','v_trig',
 'v_drift','v_held','v_ref'].forEach(function(i){if(el(i))el(i).textContent='-'});
@@ -527,6 +546,17 @@ drawCurve();drawSens();
 }).catch(function(){
 el('dot').className='bad';
 el('statusText').textContent='no connection to the service'})}
+/* Only as many mode buttons as there are modes, and none at all with one,
+   since a single mode is the tool as it always was. */
+function paintModes(n,cur){
+el('modebar').hidden=n<2;
+for(var i=0;i<3;i++){
+var b=el('mode_'+i);
+b.hidden=i>=n;
+b.className='flat mbtn'+(i===cur?' cur':'')}}
+[0,1,2].forEach(function(i){
+el('mode_'+i).addEventListener('click',function(){
+fetch('/api/mode?n='+i).then(tick)})});
 buildRouting();
 build();
 buildButtons();

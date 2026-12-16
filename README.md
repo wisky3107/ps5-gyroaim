@@ -53,7 +53,16 @@ ShadowMount+ 1.7beta4.
   borrowing it from whatever was played last.
 - **A reset to the defaults**, from the page, back to plain aiming on the
   right stick with the left trigger.
-- 50 settings, all live from the portal.
+- **Modes**, up to three per game, each with its own settings, switched on
+  the pad with two fingers resting on the touchpad: a short touch goes
+  between on foot and vehicle, a half-second one to flying. The touch is
+  hidden from the game. A mode is stored as its difference from the first,
+  so drift and camera numbers are shared. Made for GTA, where L2 aims on
+  foot and brakes in a car; see [docs/GTA6.md](docs/GTA6.md) and the
+  bundled profile in `profiles/gta6/`.
+- **The stick can pause the gyro** on that stick while a thumb is on it, as
+  Fortnite and Overwatch offer. Off by default; the two merge otherwise.
+- 54 settings, all live from the portal.
 - Only one service can run at a time, and the panel replaces an older one
   rather than leaving two installed.
 - Installs and removes cleanly; the game keeps running either way.

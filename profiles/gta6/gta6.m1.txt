@@ -1,0 +1,23 @@
+# GyroAim profile for Grand Theft Auto VI - mode 2, vehicle.
+#
+# Only what differs from mode 1 (gta6.txt). Lean the controller like a wheel
+# to steer: the angle from rest is held on the left stick, so a held lean is a
+# held turn. Always on, so L2 is free to brake and never swings the camera.
+#
+# Rest is taken the moment this mode starts, so make the two-finger touch with
+# the controller held level. If steering comes out reversed, flip
+# route_roll_lx to 1 (one tap on the portal's routing grid).
+
+activation=0
+route_yaw_rx=0
+route_pitch_ry=0
+route_roll_lx=-1
+read_roll=1
+
+# About 40 degrees of lean for full lock is the usual starting point for tilt
+# steering: 20-30 is twitchy, 45-60 is relaxed.
+full_angle_roll=40.0000
+hold_band=0.0500
+hold_correct=4.0000
+recentre=0.0000
+rest_on_activate=1

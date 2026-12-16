@@ -171,6 +171,167 @@ int main(void)
               < 0.001f, c.hold_correct, d.hold_correct);
     }
 
+    printf("a mode is kept as its difference from mode 0\n");
+    {
+        ga_config_t base, drive, back;
+        char mpath[GA_PATH_MAX + 8];
+
+        ga_config_mode_path(GA_DIR "/PPSA00003.txt", 1, mpath, sizeof(mpath));
+        check("mode 1 sits beside the profile",
+              strstr(mpath, "/PPSA00003.m1.txt") != NULL, 1, 1);
+        ga_config_mode_path(GA_DIR "/PPSA00003.txt", 0, mpath, sizeof(mpath));
+        check("mode 0 is the profile itself",
+              strstr(mpath, "/PPSA00003.txt") != NULL, 1, 1);
+
+        /* Mode 0 on foot, as a whole file. */
+        ga_config_defaults(&base);
+        base.modes = 2;
+        base.max_turn = 240.0f;
+        base.bias[1] = 0.002f;
+        ga_config_save(&base, GA_DIR "/PPSA00003.txt");
+
+        /* Mode 1 steers: always on, leaning held on the left stick. */
+        drive = base;
+        drive.activation = GA_ACT_ALWAYS;
+        memset(drive.route, 0, sizeof(drive.route));
+        drive.route[GA_SRC_ROLL][GA_OUT_LEFT_X] = -1;
+        drive.read_mode[GA_SRC_ROLL] = GA_READ_HOLD;
+        drive.full_angle[GA_SRC_ROLL] = 40.0f;
+        /* Learned while driving: belongs to the pad, so not to this file. */
+        drive.bias[1] = 0.004f;
+        drive.modes = 3;
+        ga_config_mode_path(GA_DIR "/PPSA00003.txt", 1, mpath, sizeof(mpath));
+        ga_config_save_diff(&drive, &base, mpath);
+
+        FILE *f = fopen(mpath, "r");
+        char text[2048] = "";
+        if (f) {
+            size_t n = fread(text, 1, sizeof(text) - 1, f);
+            text[n] = '\0';
+            fclose(f);
+        }
+        check("only what differs is written",
+              strstr(text, "max_turn") == NULL, 0, 0);
+        check("what differs is", strstr(text, "route_roll_lx=-1") != NULL,
+              1, 1);
+        check("the drift offset is not a mode's to keep",
+              strstr(text, "bias") == NULL, 0, 0);
+        check("nor how many modes there are",
+              strstr(text, "modes=") == NULL, 0, 0);
+
+        /* Read back the way the service does it. */
+        ga_config_for_title(&back, "PPSA00003", path, sizeof(path));
+        int had = ga_config_load_mode(&back, path, 1);
+        check("the mode file is found", had == 1, had, 1);
+        check("it steers with the left stick",
+              back.route[GA_SRC_ROLL][GA_OUT_LEFT_X] == -1,
+              back.route[GA_SRC_ROLL][GA_OUT_LEFT_X], -1);
+        check("and no longer aims with the right",
+              back.route[GA_SRC_YAW][GA_OUT_RIGHT_X] == 0,
+              back.route[GA_SRC_YAW][GA_OUT_RIGHT_X], 0);
+        check("it inherits mode 0's camera",
+              fabsf(back.max_turn - 240.0f) < 0.01f, back.max_turn, 240.0);
+
+        /* A change to mode 0 reaches the mode that did not mention it. */
+        base.max_turn = 180.0f;
+        ga_config_save(&base, GA_DIR "/PPSA00003.txt");
+        ga_config_for_title(&back, "PPSA00003", path, sizeof(path));
+        ga_config_load_mode(&back, path, 1);
+        check("a later change on foot reaches the vehicle",
+              fabsf(back.max_turn - 180.0f) < 0.01f, back.max_turn, 180.0);
+
+        had = ga_config_load_mode(&back, path, 2);
+        check("a mode with no file is just mode 0", had == 0, had, 0);
+    }
+
+    printf("the gestures lead where they should\n");
+    check("a tap goes from on foot to the vehicle",
+          ga_mode_after_gesture(0, 3, GA_GESTURE_TAP) == 1, 1, 1);
+    check("and back", ga_mode_after_gesture(1, 3, GA_GESTURE_TAP) == 0, 0, 0);
+    check("a tap leaves flying for on foot",
+          ga_mode_after_gesture(2, 3, GA_GESTURE_TAP) == 0, 0, 0);
+    check("a hold goes to flying",
+          ga_mode_after_gesture(1, 3, GA_GESTURE_HOLD) == 2, 2, 2);
+    check("and a hold leaves it",
+          ga_mode_after_gesture(2, 3, GA_GESTURE_HOLD) == 0, 0, 0);
+    check("with two modes a hold is a tap",
+          ga_mode_after_gesture(0, 2, GA_GESTURE_HOLD) == 1, 1, 1);
+    check("with one mode nothing moves",
+          ga_mode_after_gesture(0, 1, GA_GESTURE_TAP) == 0, 0, 0);
+
+    printf("the bundled GTA VI profile says what it means\n");
+    {
+        /* A misspelt key is silently ignored by the loader, which would leave
+         * a mode quietly inheriting the setting it was meant to change. So
+         * every key in every bundled file must be one the service knows. */
+        static const char *const files[] = {
+            "../profiles/gta6/gta6.txt",
+            "../profiles/gta6/gta6.m1.txt",
+            "../profiles/gta6/gta6.m2.txt",
+        };
+        int unknown = 0, read_any = 0;
+        for (unsigned i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
+            FILE *f = fopen(files[i], "r");
+            char line[128];
+            ga_config_t scratch;
+
+            ga_config_defaults(&scratch);
+            if (!f) {
+                printf("  cannot read %s\n", files[i]);
+                unknown++;
+                continue;
+            }
+            while (fgets(line, sizeof(line), f)) {
+                char *eq = strchr(line, '=');
+                if (line[0] == '#' || !eq)
+                    continue;
+                *eq = '\0';
+                read_any++;
+                if (ga_config_set(&scratch, line, eq + 1) != 0) {
+                    printf("  %s: unknown key %s\n", files[i], line);
+                    unknown++;
+                }
+            }
+            fclose(f);
+        }
+        check("every key is one the service knows", unknown == 0 && read_any,
+              unknown, 0);
+
+        ga_config_t foot, drive, fly;
+        ga_config_defaults(&foot);
+        ga_config_load(&foot, files[0]);
+        drive = foot;
+        ga_config_load(&drive, files[1]);
+        fly = foot;
+        ga_config_load(&fly, files[2]);
+
+        check("on foot aims while L2 is held",
+              foot.activation == GA_ACT_TRIGGER && !foot.trigger_right,
+              foot.activation, GA_ACT_TRIGGER);
+        check("on the right stick",
+              foot.route[GA_SRC_YAW][GA_OUT_RIGHT_X] == -1 &&
+              foot.route[GA_SRC_PITCH][GA_OUT_RIGHT_Y] == 1, 1, 1);
+        check("with three modes", foot.modes == 3, foot.modes, 3);
+        check("in a vehicle it is always on, so L2 only brakes",
+              drive.activation == GA_ACT_ALWAYS, drive.activation,
+              GA_ACT_ALWAYS);
+        check("and leaves the camera alone",
+              drive.route[GA_SRC_YAW][GA_OUT_RIGHT_X] == 0 &&
+              drive.route[GA_SRC_PITCH][GA_OUT_RIGHT_Y] == 0, 0, 0);
+        check("leaning is held on the left stick",
+              drive.route[GA_SRC_ROLL][GA_OUT_LEFT_X] != 0 &&
+              drive.read_mode[GA_SRC_ROLL] == GA_READ_HOLD, 1, 1);
+        check("but not tilting, which would wheelie a bike",
+              drive.route[GA_SRC_PITCH][GA_OUT_LEFT_Y] == 0, 0, 0);
+        check("flying banks and pitches on the left stick",
+              fly.route[GA_SRC_ROLL][GA_OUT_LEFT_X] != 0 &&
+              fly.route[GA_SRC_PITCH][GA_OUT_LEFT_Y] != 0 &&
+              fly.read_mode[GA_SRC_PITCH] == GA_READ_HOLD, 1, 1);
+        check("the vehicle keeps the on-foot camera numbers",
+              fabsf(drive.max_turn - foot.max_turn) < 0.01f, drive.max_turn,
+              foot.max_turn);
+    }
+
     printf(failures ? "\nconfig checks FAILED\n"
                     : "\nall config checks passed\n");
     return failures ? 1 : 0;
