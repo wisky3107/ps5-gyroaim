@@ -13,7 +13,10 @@ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cache="$root/.deps"
 bp="$cache/ps5-native-app-boilerplate"
 
-url="https://github.com/blackbearreloaded/ps5-native-app-boilerplate"
+# The original, blackbearreloaded/ps5-native-app-boilerplate, is gone. This
+# mirror carries the same history, and the checkout below is by commit hash,
+# so what is built is exactly what was pinned.
+url="https://github.com/drakmor/ps5-native-app-boilerplate"
 commit="7928889d33261833bf87d23269444d830d68ff48"
 
 command -v git >/dev/null || { echo "git is required" >&2; exit 2; }
