@@ -527,6 +527,11 @@ int main(void)
     ga_args_t telemetry;
     ga_web_state_t web;
     int attached = 0;
+    /* The game in focus is our own control panel. The panel has no use for
+     * the transform, and when a game is launched the console kills it, which
+     * must not happen while we are reaching into it. Skipping only the frame
+     * it appeared in, as this once did, attached to it on the next. */
+    int is_panel = 0;
     int64_t next_report = 0;
     int64_t next_attach = 0;
     int64_t game_since = 0;
@@ -718,7 +723,8 @@ int main(void)
                 snprintf(title, sizeof(title), "none");
             ga_log("game started: %s, pid %d", title, (int)game);
 
-            if (!strcmp(title, GA_PANEL_TITLE_ID)) {
+            is_panel = !strcmp(title, GA_PANEL_TITLE_ID);
+            if (is_panel) {
                 ga_log("%s is our own control panel; leaving it alone", title);
                 publish_status(&web, 0, title,
                                "the control panel is open", NULL, 0);
@@ -776,6 +782,7 @@ int main(void)
             ga_inject_forget(game);
             memset(&inj, 0, sizeof(inj));
             attached = 0;
+            is_panel = 0;
             game = -1;
             title[0] = '\0';
             publish_status(&web, 0, "", "waiting for a game to start",
@@ -785,7 +792,8 @@ int main(void)
         /* Keep trying while a game is running and the transform is not in.
          * A game can load its pad library, and bind the imports that reach
          * it, well after the process appears. */
-        if (!attached && game != -1 && ms >= next_attach && !superseded()) {
+        if (!attached && game != -1 && !is_panel && ms >= next_attach &&
+            !superseded()) {
             /* Checked again here, not only at the top of the loop: attaching
              * walks another process's memory with primitives that are not safe
              * to use from two instances at once. */

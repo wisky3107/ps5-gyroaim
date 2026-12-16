@@ -82,8 +82,14 @@ void ga_log(const char *fmt, ...)
 
     pthread_mutex_lock(&g_lock);
     klog_puts(line);
-    if (g_file)
+    if (g_file) {
         fputs(line, g_file);
+        /* To the flash, not just the cache: when the console goes down, the
+         * last lines before it are the ones that explain why. A few lines a
+         * second at most, so the cost does not matter. */
+        fflush(g_file);
+        fsync(fileno(g_file));
+    }
     snprintf(g_ring[g_ring_head], RING_WIDTH, "%7.2f %s", uptime_s(), body);
     g_ring_head = (g_ring_head + 1) % RING_LINES;
     if (g_ring_count < RING_LINES)
